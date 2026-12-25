@@ -41,3 +41,13 @@ describe('ai prompt', () => {
     expect(aiReplyJsonSchema()).toHaveProperty('properties.editList')
   })
 })
+
+describe('system prompt', () => {
+  it('carries the style guide and the op recipes the model needs', async () => {
+    const { SYSTEM_PROMPT, STYLE_GUIDE } = await import('./prompt')
+    expect(SYSTEM_PROMPT).toContain(STYLE_GUIDE)
+    expect(SYSTEM_PROMPT).toContain('"op":"insertMedia","libraryItemId"')
+    expect(SYSTEM_PROMPT).toContain('"op":"setCaptions","enabled":true,"mode":"word"')
+    expect(STYLE_GUIDE).toMatch(/first 1–2 seconds/)
+  })
+})
