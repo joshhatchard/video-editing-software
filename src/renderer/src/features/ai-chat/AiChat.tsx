@@ -7,7 +7,7 @@ import { AiSettingsPanel } from './AiSettingsPanel'
 import { ReviewList } from './ReviewList'
 import { SuggestedCuts } from './SuggestedCuts'
 import { PRESETS, useAiChat } from './useAiChat'
-import { useSuggestedCuts } from './useSuggestedCuts'
+import { pendingSuggestions, useSuggestedCuts } from './useSuggestedCuts'
 
 /**
  * The AI editor panel: one-click Auto edit, preset buttons, a chat with the AI, and for every AI turn
@@ -33,7 +33,10 @@ export function AiChat() {
   const [draft, setDraft] = useState('')
   const [showSettings, setShowSettings] = useState(false)
   const [tab, setTab] = useState<'chat' | 'cuts'>('chat')
-  const cutCount = useSuggestedCuts((s) => s.suggestions.length)
+  const cutCount = pendingSuggestions(
+    project,
+    useSuggestedCuts((s) => s.suggestions),
+  ).length
   const listRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {

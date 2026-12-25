@@ -68,9 +68,7 @@ export const useSuggestedCuts = create<SuggestedCutsState>((set, get) => ({
         const result = await api.analysis.run(asset, project.transcripts[asset.id] ?? null)
         found.push(...result.suggestions)
       }
-      const visible = found
-        .filter((s) => timelineTime(project, s) !== undefined)
-        .sort((a, b) => (timelineTime(project, a) ?? 0) - (timelineTime(project, b) ?? 0))
+      const visible = pendingSuggestions(project, found)
       set({
         status: 'ready',
         progress: '',
@@ -93,7 +91,7 @@ export const useSuggestedCuts = create<SuggestedCutsState>((set, get) => ({
 
   apply() {
     const { suggestions, accepted } = get()
-    const chosen = suggestions.filter((s) => accepted[s.id])
+    const chosen = pendingSuggestions(useEditor.getState().project, suggestions).filter((s) => accepted[s.id])
     if (chosen.length === 0) return
     const seconds = chosen.reduce((n, s) => n + (s.sourceEnd - s.sourceStart), 0)
     const editList = {
@@ -144,15 +142,46 @@ export const useSuggestedCuts = create<SuggestedCutsState>((set, get) => ({
   },
 }))
 
-/** Where a suggestion sits on the timeline now (start of the cut), or undefined if that footage isn't on the main track. */
-export function timelineTime(p: Project, s: CutSuggestion): number | undefined {
-  for (const c of mainTrack(p)?.clips ?? []) {
-    if (c.type !== 'media' || c.mediaId !== s.mediaId) continue
-    if (s.sourceEnd > c.sourceIn && s.sourceStart < sourceOut(c)) {
-      return sourceToTimeline(c, Math.max(s.sourceStart, c.sourceIn))
+export interface SuggestionSpan {
+  suggestion: CutSuggestion
+  /** Timeline range on the main track. */
+  start: number
+  end: number
+}
+
+/**
+ * Where each suggestion sits on the main track right now (adapted from WS2's cut review lane).
+ * A suggestion can show as several pieces (footage split and rearranged, speed changed) or none
+ * (that footage is already cut). Suggestions stay in source time, so accepting one never moves another.
+ */
+export function suggestionSpans(project: Project, suggestions: readonly CutSuggestion[]): SuggestionSpan[] {
+  const main = mainTrack(project)
+  if (!main) return []
+  const out: SuggestionSpan[] = []
+  for (const s of suggestions) {
+    for (const c of main.clips) {
+      if (c.type !== 'media' || c.mediaId !== s.mediaId) continue
+      const from = Math.max(s.sourceStart, c.sourceIn)
+      const to = Math.min(s.sourceEnd, sourceOut(c))
+      if (to - from < 1e-3) continue
+      out.push({ suggestion: s, start: sourceToTimeline(c, from), end: sourceToTimeline(c, to) })
     }
   }
-  return undefined
+  return out.sort((a, b) => a.start - b.start)
+}
+
+/** Suggestions that still have footage on the main track, in timeline order. */
+export function pendingSuggestions(project: Project, suggestions: readonly CutSuggestion[]): CutSuggestion[] {
+  const order = new Map<string, number>()
+  for (const span of suggestionSpans(project, suggestions)) {
+    if (!order.has(span.suggestion.id)) order.set(span.suggestion.id, span.start)
+  }
+  return suggestions.filter((s) => order.has(s.id)).sort((a, b) => order.get(a.id)! - order.get(b.id)!)
+}
+
+/** Where a suggestion starts on the timeline now, or undefined if its footage is no longer on the main track. */
+export function timelineTime(p: Project, s: CutSuggestion): number | undefined {
+  return suggestionSpans(p, [s])[0]?.start
 }
 
 /** The words a cut would remove, for the row ("um", "so so"). Empty for pure pauses. */

@@ -5,7 +5,13 @@ import { Button } from '../../components/ui/button'
 import { useEditor } from '../../store/editor'
 import { ReviewList } from './ReviewList'
 import { useAiChat } from './useAiChat'
-import { REASON_LABEL, timelineTime, useSuggestedCuts, wordsInCut } from './useSuggestedCuts'
+import {
+  pendingSuggestions,
+  REASON_LABEL,
+  timelineTime,
+  useSuggestedCuts,
+  wordsInCut,
+} from './useSuggestedCuts'
 
 /**
  * Suggested cuts from the analysis (pauses, fillers, stutters, retakes, dead air), each with its reason.
@@ -18,7 +24,7 @@ export function SuggestedCuts() {
     status,
     progress,
     error,
-    suggestions,
+    suggestions: all,
     accepted,
     basedOn,
     lastAppliedId,
@@ -27,6 +33,8 @@ export function SuggestedCuts() {
     setMany,
     apply,
   } = useSuggestedCuts()
+  // Only cuts whose footage is still on the main track; ones the user already cut by hand drop out.
+  const suggestions = pendingSuggestions(project, all)
   const turns = useAiChat((s) => s.turns)
   const undo = useAiChat((s) => s.undo)
   const lastTurn = lastAppliedId ? turns[lastAppliedId] : undefined
