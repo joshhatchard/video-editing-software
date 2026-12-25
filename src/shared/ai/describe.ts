@@ -39,6 +39,11 @@ export function describeOp(op: EditOp, project?: Project): string {
       return `Add ${words(op.effect.type)} effect`
     case 'removeEffect':
       return 'Remove an effect'
+    case 'setKeyframes': {
+      const props = Object.entries(op.keyframes).filter(([, keys]) => keys !== undefined)
+      const what = props.map(([p, keys]) => (keys!.length ? p : `${p} (static)`)).join(', ')
+      return `Animate a clip: ${what || 'nothing'}`
+    }
     case 'addText':
       return `${op.role === 'headline' ? 'Headline' : op.role === 'title' ? 'Title' : 'Text'} "${short(op.text)}" at ${time(op.start)}`
     case 'updateText':

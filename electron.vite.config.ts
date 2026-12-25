@@ -22,5 +22,14 @@ export default defineConfig({
       alias: { ...alias, '@renderer': resolve(import.meta.dirname, 'src/renderer/src') },
     },
     plugins: [react(), tailwindcss()],
+    build: {
+      rollupOptions: {
+        // Second entry: the hidden export window (WS7), which draws frames with the shared drawFrame().
+        input: {
+          index: resolve(import.meta.dirname, 'src/renderer/index.html'),
+          render: resolve(import.meta.dirname, 'src/renderer/render.html'),
+        },
+      },
+    },
   },
 })
