@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { EditList, MediaClip } from './index'
 import { fakeMediaClip } from '../engine/testing'
+import { describeOp } from '../ai/describe'
 
 describe('keyframes contract', () => {
   it('parses a setKeyframes op and fills the default easing', () => {
@@ -36,5 +37,15 @@ describe('keyframes contract', () => {
     const parse = (speed: number) =>
       EditList.safeParse({ summary: '', ops: [{ op: 'setClipProps', clipId: 'c', speed }] }).success
     expect([0.4, 0.5, 1.5, 2, 2.5].map(parse)).toEqual([false, true, true, true, false])
+  })
+
+  it('reads well in the AI review list', () => {
+    expect(
+      describeOp({
+        op: 'setKeyframes',
+        clipId: 'c',
+        keyframes: { scale: [{ t: 0, value: 1, easing: 'linear' }], x: [] },
+      }),
+    ).toBe('Animate a clip: scale, x (static)')
   })
 })
