@@ -24,3 +24,27 @@ export const WAVE_COLORS: Record<'video' | 'audio', string> = {
   video: 'rgba(236,236,241,0.55)',
   audio: 'rgba(120,235,210,0.9)',
 }
+
+/** Top and bottom (content pixels, below the ruler) of each track row, in track order. */
+export function rowBands(tracks: Track[]): { trackId: string; top: number; bottom: number }[] {
+  let y = RULER_H
+  return tracks.map((t) => {
+    const top = y
+    y += rowHeight(t)
+    return { trackId: t.id, top, bottom: y }
+  })
+}
+
+/** The track under a content-space y, if any. */
+export function trackAtContentY(tracks: Track[], y: number): string | undefined {
+  return rowBands(tracks).find((b) => y >= b.top && y < b.bottom)?.trackId
+}
+
+/** Tracks whose rows overlap the content-space band [y0, y1]. */
+export function tracksInBand(tracks: Track[], y0: number, y1: number): string[] {
+  const lo = Math.min(y0, y1)
+  const hi = Math.max(y0, y1)
+  return rowBands(tracks)
+    .filter((b) => b.bottom > lo && b.top < hi)
+    .map((b) => b.trackId)
+}

@@ -1,11 +1,12 @@
 import type { EditList, EditOp, MediaAsset, Project, TtsRequest, TtsResult } from '../schema'
-import { addMediaAssets, resolveVoiceover } from '../engine'
+import { resolveVoiceover } from '../engine'
 
 /**
  * Some ops in an AI edit list point at the outside world: a clip from the user's library, or
  * voiceover text that still has to be spoken. `applyEditList` is pure and synchronous, so the
  * renderer resolves those first: library items become project media, voiceover text becomes an
- * audio file placed with `insertMedia`. The result applies as one undo step (see `withAssets`).
+ * audio file placed with `insertMedia`. Add `newAssets` with the engine's `addMediaAssets`, then apply the list:
+ * the whole AI turn is one undo step.
  */
 export interface ResolveDeps {
   /** `api.library.toAsset` */
@@ -26,7 +27,7 @@ export interface ResolveProblem {
 export interface ResolvedEdit {
   /** Only ops the engine can apply on its own: every library reference is now a mediaId. */
   editList: EditList
-  /** Media to add to the project before applying the list (deduped, never already in the project). */
+  /** Media to add with `addMediaAssets` before applying the list (deduped, never already in the project). */
   newAssets: MediaAsset[]
   /** Ops that were dropped because their outside part failed (missing library clip, TTS error). */
   problems: ResolveProblem[]
@@ -96,17 +97,6 @@ async function resolveOp(
     default:
       return op
   }
-}
-
-/**
- * The project with the resolved media added, ready for `applyEditList`. Assets already in the project are
- * left as they are; the rest go through the engine's `addMediaAssets`. Pure.
- */
-export function withAssets(project: Project, assets: MediaAsset[]): Project {
-  return addMediaAssets(
-    project,
-    assets.filter((a) => !project.media.some((m) => m.id === a.id)),
-  )
 }
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err))

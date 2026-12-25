@@ -1,0 +1,125 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createProject } from '@shared/engine'
+import { fakeAsset } from '@shared/engine/testing'
+import { AiSettings, type AiEditRequest, type AiEvent, type AiProviderStatus } from '@shared/schema'
+import { useEditor } from '../../store/editor'
+
+const api = vi.hoisted(() => ({
+  ai: {
+    getSettings: vi.fn(),
+    setSettings: vi.fn(),
+    providers: vi.fn(),
+    edit: vi.fn(),
+    cancel: vi.fn(),
+  },
+  transcribe: { run: vi.fn(), cancel: vi.fn() },
+  analysis: { run: vi.fn() },
+  library: { list: vi.fn(async () => []), toAsset: vi.fn() },
+  tts: { speak: vi.fn() },
+  media: { import: vi.fn() },
+  on: { aiEvent: vi.fn((_cb: (e: AiEvent) => void) => () => {}) },
+}))
+vi.mock('../../lib/api', () => ({ api }))
+
+const { AiChat } = await import('./AiChat')
+const { useAiChat } = await import('./useAiChat')
+
+const providers: AiProviderStatus[] = [
+  { id: 'claude-code', label: 'Claude Code', available: true, version: '2.1.358' },
+  { id: 'codex', label: 'Codex', available: false, detail: "Codex isn't installed." },
+  {
+    id: 'anthropic-api',
+    label: 'Anthropic API key',
+    available: false,
+    detail: 'Add an API key in AI settings to use this.',
+  },
+  { id: 'mock', label: 'Mock (offline)', available: true },
+]
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  const p = createProject({ name: 'Reel' })
+  p.media.push(fakeAsset('med_f', 10))
+  useEditor.getState().load(p, null)
+  useAiChat.setState({ turns: {}, errors: {}, busy: false, settings: undefined, providers: [] })
+  api.ai.getSettings.mockResolvedValue(AiSettings.parse({ provider: 'claude-code' }))
+  api.ai.providers.mockResolvedValue(providers)
+  api.transcribe.run.mockImplementation(async (a: { id: string }) => ({
+    mediaId: a.id,
+    language: 'en',
+    model: 't',
+    createdAt: '',
+    segments: [],
+    words: [{ text: 'hi', start: 0.2, end: 0.5 }],
+  }))
+  api.analysis.run.mockImplementation(async (a: { id: string }) => ({
+    mediaId: a.id,
+    silences: [],
+    retakes: [],
+    suggestions: [],
+    createdAt: '',
+  }))
+  api.ai.edit.mockImplementation(async (req: AiEditRequest) => ({
+    requestId: req.requestId,
+    provider: 'claude-code',
+    message: 'Trimmed the start.',
+    editList: {
+      summary: '1 cut',
+      ops: [
+        {
+          op: 'cutSource',
+          mediaId: 'med_f',
+          sourceStart: 0,
+          sourceEnd: 0.18,
+          cause: 'dead-air-start',
+          reason: 'Start on the first word',
+        },
+      ],
+    },
+  }))
+})
+afterEach(cleanup)
+
+describe('AiChat', () => {
+  it('shows which AI is in use and its settings', async () => {
+    render(<AiChat />)
+    await screen.findByText('Claude Code')
+    fireEvent.click(screen.getByLabelText('AI settings'))
+    expect(screen.getByTestId('ai-settings')).toBeTruthy()
+    expect(screen.getByText("Codex isn't installed.")).toBeTruthy()
+    expect(screen.getByText('2.1.358')).toBeTruthy()
+  })
+
+  it('auto edit: runs the turn, lists each change with its reason, and undoes it', async () => {
+    render(<AiChat />)
+    fireEvent.change(screen.getByPlaceholderText('Your caption (the headline on top)'), {
+      target: { value: 'POV: Monday' },
+    })
+    expect(useEditor.getState().project.brief).toBe('POV: Monday')
+
+    fireEvent.click(screen.getByRole('button', { name: /Auto edit/ }))
+    await screen.findByText('Trimmed the start.')
+    expect(api.ai.edit).toHaveBeenCalledWith(expect.objectContaining({ preset: 'auto' }))
+    expect(JSON.parse(api.ai.edit.mock.calls[0]![0].projectJson).brief).toBe('POV: Monday')
+    expect(screen.getByText('Start on the first word')).toBeTruthy()
+    expect(screen.getByText(/Cut 0:00\.0–0:00\.2 of med_f\.mp4 \(dead air start\)/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /Undo/ }))
+    await waitFor(() => expect(screen.getByText('Undone')).toBeTruthy())
+    expect(useEditor.getState().project.tracks.find((t) => t.main)!.clips).toHaveLength(0)
+  })
+
+  it('sends a chat message with Enter and shows errors in plain words', async () => {
+    api.ai.edit.mockRejectedValueOnce(
+      new Error("Error invoking remote method 'ai:edit': AiUserError: Claude Code isn't signed in."),
+    )
+    render(<AiChat />)
+    const box = screen.getByPlaceholderText('Tell the AI what to change…')
+    fireEvent.change(box, { target: { value: 'make it punchier' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    await screen.findByText("Claude Code isn't signed in.")
+    expect(screen.getByText('make it punchier')).toBeTruthy()
+  })
+})

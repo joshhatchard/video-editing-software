@@ -5,6 +5,7 @@ import type { MediaAsset, TtsResult, TtsVoice } from '@shared/schema'
 import { Button } from '../../components/ui/button'
 import { api } from '../../lib/api'
 import { useEditor } from '../../store/editor'
+import { setMediaDrag } from './dnd'
 import { errorText, placeAtPlayhead, useImportMedia } from './hooks'
 import { addAssets, formatDuration } from './mediaLogic'
 import { MusicLibrary } from './MusicLibrary'
@@ -61,7 +62,14 @@ export function AudioPanel() {
         ) : (
           <ul className="space-y-1">
             {music.map((m) => (
-              <li key={m.id} className="flex items-center gap-2 rounded p-1 hover:bg-panel-2">
+              <li
+                key={m.id}
+                draggable
+                onDragStart={(e) =>
+                  setMediaDrag(e.dataTransfer, { source: 'project', mediaId: m.id, name: m.name })
+                }
+                className="flex cursor-grab items-center gap-2 rounded p-1 hover:bg-panel-2"
+              >
                 <Music size={14} className="shrink-0 text-muted" />
                 <span className="min-w-0 flex-1 truncate text-sm" title={m.path}>
                   {m.name}

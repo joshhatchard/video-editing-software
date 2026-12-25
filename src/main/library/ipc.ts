@@ -1,4 +1,5 @@
 import { handle } from '../ipc'
+import { notImplemented } from '../notImplemented'
 import { dataDir, ffmpegPath, ffprobePath } from '../paths'
 import { makeAudioAnalyzer } from './audioFeatures'
 import { makeFfmpegThumbnail, makeFfprobe } from './probe'
@@ -25,5 +26,6 @@ export function registerLibraryIpc(): void {
     update: (id, patch) => libraryStore().update(id, patch),
     remove: (id) => libraryStore().remove(id),
     toAsset: (id) => libraryStore().toAsset(id),
+    autoTag: async () => notImplemented('Tagging clips with AI', 'WS8'),
   })
 }

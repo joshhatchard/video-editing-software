@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/button'
 import { api } from '../../lib/api'
 import { cn } from '../../lib/utils'
 import { useEditor } from '../../store/editor'
+import { setMediaDrag } from './dnd'
 import { errorText, placeAtPlayhead } from './hooks'
 import {
   addAssets,
@@ -133,7 +134,14 @@ export function MusicLibrary() {
                 onCancel={() => setEditing(null)}
               />
             ) : (
-              <li key={item.id} className="flex items-center gap-2 rounded p-1 hover:bg-panel-2">
+              <li
+                key={item.id}
+                draggable
+                onDragStart={(e) =>
+                  setMediaDrag(e.dataTransfer, { source: 'library', libraryItemId: item.id, name: item.name })
+                }
+                className="flex cursor-grab items-center gap-2 rounded p-1 hover:bg-panel-2"
+              >
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm" title={item.path}>
                     {item.name}

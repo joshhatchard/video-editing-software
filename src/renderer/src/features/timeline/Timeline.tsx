@@ -6,11 +6,29 @@ import { cn } from '../../lib/utils'
 import { useEditor } from '../../store/editor'
 import { runTimelineAction } from './actions'
 import { ClipView, type ClipPart } from './ClipView'
-import { zoomAround } from './geometry'
+import { edgeScrollSpeed, zoomAround } from './geometry'
 import { useShuttle } from './hooks'
 import { isTypingTarget, keyToAction } from './keymap'
-import { DRAG_THRESHOLD, HEADER_W, RULER_H, TAIL_SECONDS, rowHeight } from './layout'
-import { cutsOnTrack, laneOf, planMove, planTrim, type Edge, type MovePlan, type TrimPlan } from './ops'
+import {
+  DRAG_THRESHOLD,
+  HEADER_W,
+  RULER_H,
+  TAIL_SECONDS,
+  rowHeight,
+  trackAtContentY,
+  tracksInBand,
+} from './layout'
+import {
+  clipsInBox,
+  cutsOnTrack,
+  laneOf,
+  planMove,
+  planRippleTrim,
+  planTrim,
+  type Edge,
+  type MovePlan,
+  type TrimPlan,
+} from './ops'
 import { Ruler } from './Ruler'
 import { snapPoints, snapSpan, snapTime, type SnapPoint } from './snapping'
 import { Toolbar } from './Toolbar'
@@ -24,6 +42,7 @@ type Drag =
       selection: string[]
       x0: number
       y0: number
+      scroll0: number
       moved: boolean
       collapseOnClick: boolean
       points: SnapPoint[]
@@ -35,12 +54,24 @@ type Drag =
       clipId: string
       edge: Edge
       x0: number
+      scroll0: number
       moved: boolean
+      ripple: boolean
       points: SnapPoint[]
       plan?: TrimPlan
       guide?: number
     }
   | { kind: 'scrub'; points: SnapPoint[] }
+  | {
+      kind: 'box'
+      /** Box corners in timeline seconds and content-space y (0 = top of the ruler). */
+      t0: number
+      y0: number
+      t1: number
+      y1: number
+      base: string[]
+      moved: boolean
+    }
 
 interface Ghost {
   clipId: string
@@ -64,7 +95,7 @@ export function Timeline() {
   useShuttle()
 
   const scroller = useRef<HTMLDivElement>(null)
-  const rows = useRef(new Map<string, HTMLDivElement>())
+  const content = useRef<HTMLDivElement>(null)
   const dragRef = useRef<Drag | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
   const [view, setView] = useState({ left: 0, width: 1200 })
@@ -90,19 +121,44 @@ export function Timeline() {
     return Math.max(0, x / useEditor.getState().zoom)
   }
 
-  const trackAtY = (clientY: number): string | undefined => {
-    for (const [id, el] of rows.current) {
-      const r = el.getBoundingClientRect()
-      if (r.height > 0 && clientY >= r.top && clientY < r.bottom) return id
-    }
-    return undefined
-  }
+  /** Content-space y (0 = top of the ruler) under a pointer. */
+  const contentY = (clientY: number): number => clientY - (content.current?.getBoundingClientRect().top ?? 0)
+  const trackAtY = (clientY: number) =>
+    trackAtContentY(useEditor.getState().project.tracks, contentY(clientY))
+  const scrollLeft = () => scroller.current?.scrollLeft ?? 0
 
   // ------------------------------------------------------------------ pointer gestures
 
+  /**
+   * Follow a pointer gesture on the window. While the pointer sits near the left or right edge of the
+   * lanes, the timeline scrolls and the gesture is re-run so the dragged thing keeps up.
+   */
   const listen = (onMove: (e: PointerEvent) => void, onUp: (e: PointerEvent) => void) => {
-    const move = (e: PointerEvent) => onMove(e)
+    let last: PointerEvent | null = null
+    let raf = 0
+    const speed = () => {
+      const el = scroller.current
+      if (!el || !last) return 0
+      const r = el.getBoundingClientRect()
+      return edgeScrollSpeed(last.clientX, r.left + HEADER_W, r.right)
+    }
+    const tick = () => {
+      raf = 0
+      const el = scroller.current
+      const v = speed()
+      if (!el || !last || v === 0) return
+      const before = el.scrollLeft
+      el.scrollLeft = Math.max(0, before + v)
+      if (el.scrollLeft !== before) onMove(last)
+      raf = requestAnimationFrame(tick)
+    }
+    const move = (e: PointerEvent) => {
+      last = e
+      onMove(e)
+      if (!raf && speed() !== 0) raf = requestAnimationFrame(tick)
+    }
     const up = (e: PointerEvent) => {
+      if (raf) cancelAnimationFrame(raf)
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', up)
@@ -142,6 +198,7 @@ export function Timeline() {
         selection: sel,
         x0: e.clientX,
         y0: e.clientY,
+        scroll0: scrollLeft(),
         moved: false,
         collapseOnClick: !additive && sel.length > 1,
         points: snapPoints(s.project, s.time, sel),
@@ -150,7 +207,7 @@ export function Timeline() {
         (ev) => {
           const d = dragRef.current
           if (d?.kind !== 'move') return
-          const dx = ev.clientX - d.x0
+          const dx = ev.clientX - d.x0 + scrollLeft() - d.scroll0
           const dy = ev.clientY - d.y0
           if (!d.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
           const { project: p, zoom: z } = useEditor.getState()
@@ -191,14 +248,16 @@ export function Timeline() {
       clipId: clip.id,
       edge,
       x0: e.clientX,
+      scroll0: scrollLeft(),
       moved: false,
+      ripple: e.shiftKey,
       points: snapPoints(s.project, s.time, [clip.id]),
     })
     listen(
       (ev) => {
         const d = dragRef.current
         if (d?.kind !== 'trim') return
-        const dx = ev.clientX - d.x0
+        const dx = ev.clientX - d.x0 + scrollLeft() - d.scroll0
         if (!d.moved && Math.abs(dx) < DRAG_THRESHOLD) return
         const { project: p, zoom: z } = useEditor.getState()
         const c = findClip(p, d.clipId)
@@ -209,17 +268,23 @@ export function Timeline() {
           fps,
           enabled: snapOn() && !ev.altKey,
         })
-        const plan = planTrim(p, d.clipId, d.edge, snapped.time)
+        // Shift (held at the start or now) ripples: later clips follow the edge.
+        const ripple = d.ripple || ev.shiftKey
+        const plan = ripple
+          ? planRippleTrim(p, d.clipId, d.edge, snapped.time)
+          : planTrim(p, d.clipId, d.edge, snapped.time)
         const landed = d.edge === 'start' ? plan.start : plan.start + plan.duration
         const guide =
-          snapped.snappedTo && Math.abs(landed - snapped.time) < 1e-6 ? snapped.snappedTo.time : undefined
-        updateDrag({ ...d, moved: true, plan, guide })
+          !ripple && snapped.snappedTo && Math.abs(landed - snapped.time) < 1e-6
+            ? snapped.snappedTo.time
+            : undefined
+        updateDrag({ ...d, moved: true, ripple, plan, guide })
       },
       () => {
         const d = dragRef.current
         updateDrag(null)
         if (d?.kind === 'trim' && d.moved && d.plan?.ok && d.plan.ops.length)
-          useEditor.getState().apply(d.plan.ops, 'Trim clip')
+          useEditor.getState().apply(d.plan.ops, d.ripple ? 'Ripple trim' : 'Trim clip')
       },
     )
   }
@@ -250,10 +315,47 @@ export function Timeline() {
     )
   }
 
+  /**
+   * Press on empty lane space: a click clears the selection and moves the playhead there; a drag draws a
+   * box that selects every clip it touches (Shift/Cmd adds to the selection).
+   */
   const onLanePointerDown = (e: ReactPointerEvent) => {
     if (e.button !== 0 || e.target !== e.currentTarget) return
-    if (!(e.shiftKey || e.metaKey || e.ctrlKey)) useEditor.getState().select([])
-    onScrubStart(e)
+    e.preventDefault()
+    const s = useEditor.getState()
+    const additive = e.shiftKey || e.metaKey || e.ctrlKey
+    const t0 = timeAtX(e.clientX)
+    const y0 = contentY(e.clientY)
+    const startX = e.clientX
+    const startY = e.clientY
+    updateDrag({ kind: 'box', t0, y0, t1: t0, y1: y0, base: additive ? s.selectedClipIds : [], moved: false })
+    listen(
+      (ev) => {
+        const d = dragRef.current
+        if (d?.kind !== 'box') return
+        if (!d.moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) < DRAG_THRESHOLD) return
+        const t1 = timeAtX(ev.clientX)
+        const y1 = contentY(ev.clientY)
+        const st = useEditor.getState()
+        const hits = clipsInBox(st.project, tracksInBand(st.project.tracks, d.y0, y1), d.t0, t1)
+        st.select([...new Set([...d.base, ...hits])])
+        updateDrag({ ...d, t1, y1, moved: true })
+      },
+      (ev) => {
+        const d = dragRef.current
+        updateDrag(null)
+        if (d?.kind !== 'box' || d.moved) return
+        const st = useEditor.getState()
+        if (!additive) st.select([])
+        st.setPlaying(false)
+        useTimelineUi.getState().setShuttleRate(0)
+        seekTo(
+          ev.clientX,
+          snapPoints(st.project, 0).filter((p) => p.kind !== 'playhead'),
+          !ev.altKey,
+        )
+      },
+    )
   }
 
   // ------------------------------------------------------------------ keyboard, wheel, scroll
@@ -331,8 +433,18 @@ export function Timeline() {
         c.type === 'media' && drag.edge === 'start'
           ? Math.max(0, c.sourceIn + (drag.plan.start - c.start) * c.speed)
           : undefined
+      const shifted = (drag.plan.shifts ?? [])
+        .filter((sh) => sh.trackId === trackId)
+        .map((sh) => ({ clipId: sh.clipId, start: sh.start, invalid: false }))
       return [
-        { clipId: c.id, start: drag.plan.start, duration: drag.plan.duration, sourceIn, invalid: false },
+        {
+          clipId: c.id,
+          start: drag.plan.start,
+          duration: drag.plan.duration,
+          sourceIn: drag.plan.sourceIn ?? sourceIn,
+          invalid: false,
+        },
+        ...shifted,
       ]
     }
     return []
@@ -341,11 +453,12 @@ export function Timeline() {
     drag?.kind === 'move' && drag.moved && drag.plan
       ? drag.plan.placements.map((p) => p.clipId)
       : drag?.kind === 'trim' && drag.moved && drag.plan?.ok
-        ? [drag.clipId]
+        ? [drag.clipId, ...(drag.plan.shifts ?? []).map((sh) => sh.clipId)]
         : [],
   )
   const contentHeight = RULER_H + project.tracks.reduce((h, t) => h + rowHeight(t), 0)
-  const guide = drag && drag.kind !== 'scrub' ? drag.guide : undefined
+  const guide = drag && (drag.kind === 'move' || drag.kind === 'trim') ? drag.guide : undefined
+  const box = drag?.kind === 'box' && drag.moved ? drag : undefined
   const assetOf = (c: Clip) =>
     c.type === 'media' ? project.media.find((m) => m.id === c.mediaId) : undefined
 
@@ -353,7 +466,11 @@ export function Timeline() {
     <div className="flex h-full flex-col bg-panel" data-testid="timeline">
       <Toolbar viewportWidth={viewportWidth} />
       <div ref={scroller} className="relative min-h-0 flex-1 overflow-auto" data-testid="timeline-scroller">
-        <div className="relative" style={{ width: HEADER_W + laneWidth, minHeight: contentHeight }}>
+        <div
+          ref={content}
+          className="relative"
+          style={{ width: HEADER_W + laneWidth, minHeight: contentHeight }}
+        >
           <Ruler
             zoom={zoom}
             fps={project.settings.fps}
@@ -365,10 +482,6 @@ export function Timeline() {
           {project.tracks.map((track) => (
             <div
               key={track.id}
-              ref={(el) => {
-                if (el) rows.current.set(track.id, el)
-                else rows.current.delete(track.id)
-              }}
               data-testid="timeline-track"
               data-track-id={track.id}
               className={cn('group/row flex', track.hidden && 'opacity-50')}
@@ -423,6 +536,18 @@ export function Timeline() {
               </div>
             </div>
           ))}
+          {box && (
+            <div
+              data-testid="selection-box"
+              className="pointer-events-none absolute z-40 border border-accent bg-accent/15"
+              style={{
+                left: HEADER_W + Math.min(box.t0, box.t1) * zoom,
+                width: Math.abs(box.t1 - box.t0) * zoom,
+                top: Math.min(box.y0, box.y1),
+                height: Math.abs(box.y1 - box.y0),
+              }}
+            />
+          )}
           {guide !== undefined && guide * zoom >= view.left && (
             <div
               data-testid="snap-guide"
