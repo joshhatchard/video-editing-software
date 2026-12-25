@@ -220,7 +220,10 @@ export function buildAudioFilter(plan: AudioPlan, opts: AudioMixOptions): AudioF
   if (buses.speech.length) {
     parts.push(sum(buses.speech, 'speech'))
     if (duck) {
-      parts.push('[speech]asplit=2[speech_mix][speech_key]')
+      // sidechaincompress ends its output as soon as either input ends, and how much of the music it has
+      // processed by then depends on thread timing. So the key is padded forever (the music ends the filter)
+      // and the music gets an extra second that the final atrim cuts off. Output is then exact and repeatable.
+      parts.push('[speech]asplit=2[speech_mix][speech_key_raw];[speech_key_raw]apad[speech_key]')
       finals.push('[speech_mix]')
     } else finals.push('[speech]')
   }
@@ -229,7 +232,8 @@ export function buildAudioFilter(plan: AudioPlan, opts: AudioMixOptions): AudioF
     if (duck) {
       const d = opts.ducking
       parts.push(
-        `[music][speech_key]sidechaincompress=threshold=${num(d.threshold)}:ratio=${num(d.ratio)}` +
+        `[music]apad=whole_dur=${num(Math.max(plan.duration, 0.001) + 1)}[music_padded];` +
+          `[music_padded][speech_key]sidechaincompress=threshold=${num(d.threshold)}:ratio=${num(d.ratio)}` +
           `:attack=${num(d.attackMs)}:release=${num(d.releaseMs)}[music_ducked]`,
       )
       finals.push('[music_ducked]')

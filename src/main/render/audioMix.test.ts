@@ -109,9 +109,9 @@ describe('buildAudioFilter', () => {
     const p = reel()
     const { filter, out } = buildAudioFilter(planAudio(p), opts(p))
     expect(out).toBe('[aout]')
-    expect(filter).toContain('[speech]asplit=2[speech_mix][speech_key]')
+    expect(filter).toContain('[speech]asplit=2[speech_mix][speech_key_raw];[speech_key_raw]apad[speech_key]')
     expect(filter).toContain(
-      `[music][speech_key]sidechaincompress=threshold=${num(DEFAULT_DUCKING.threshold)}:ratio=8`,
+      `[music]apad=whole_dur=13[music_padded];[music_padded][speech_key]sidechaincompress=threshold=${num(DEFAULT_DUCKING.threshold)}:ratio=8`,
     )
     expect(filter).toContain('[speech_mix][music_ducked][other]amix=inputs=3:normalize=0')
     expect(filter).toContain('loudnorm=I=-14:TP=-1.5:LRA=11')

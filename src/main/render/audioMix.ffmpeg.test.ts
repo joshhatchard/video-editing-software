@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import ffmpegStatic from 'ffmpeg-static'
@@ -26,7 +27,8 @@ const analyse = (input: string, filter: string): string =>
 
 const has = !!ffmpeg && existsSync(ffmpeg)
 
-describe.skipIf(!has)('audio mix with real ffmpeg', () => {
+// Real ffmpeg runs are quick (well under a second each) but get a generous timeout for loaded CI machines.
+describe.skipIf(!has)('audio mix with real ffmpeg', { timeout: 30_000 }, () => {
   let dir = ''
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), 'cutroom-mix-'))
@@ -102,6 +104,34 @@ describe.skipIf(!has)('audio mix with real ffmpeg', () => {
       'flat.wav',
     )
     expect(Math.abs(musicLevel(flat, 2.8, 3.9) - musicLevel(flat, 0.6, 1.8))).toBeLessThan(1.5)
+  })
+
+  it('gives the same bytes every run (no dependence on thread timing)', () => {
+    const p = project()
+    const opts = { ...defaultMixOptions(p), loudnessLufs: null }
+    const hashes = [1, 2, 3, 4, 5].map((i) =>
+      createHash('sha256')
+        .update(readFileSync(mix(p, opts, `repeat-${i}.wav`)))
+        .digest('hex'),
+    )
+    expect(new Set(hashes).size).toBe(1)
+  })
+
+  it('keeps the music playing after the speech ends', () => {
+    // Speech clip only 0–2 s, music 0–4 s: the music must not stop with the speech.
+    const p = project()
+    p.tracks[0]!.clips[0]!.duration = 2
+    const out = mix(p, { ...defaultMixOptions(p), loudnessLufs: null }, 'short-speech.wav')
+    const err = analyse(out, 'anull')
+    expect(Number(/Duration: 00:00:(\d+\.\d+)/.exec(err)?.[1])).toBeCloseTo(4, 1)
+    // After the speech, the music is back at the level of a mix without ducking (silence would be ~-90 dB).
+    const opts = defaultMixOptions(p)
+    const flat = mix(
+      p,
+      { ...opts, loudnessLufs: null, ducking: { ...opts.ducking, enabled: false } },
+      'short-flat.wav',
+    )
+    expect(Math.abs(musicLevel(out, 2.8, 3.9) - musicLevel(flat, 2.8, 3.9))).toBeLessThan(1.5)
   })
 
   it('normalises loudness to about -14 LUFS', () => {
