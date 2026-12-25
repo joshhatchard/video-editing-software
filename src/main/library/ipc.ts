@@ -1,5 +1,6 @@
 import { handle } from '../ipc'
 import { dataDir, ffmpegPath, ffprobePath } from '../paths'
+import { makeAudioAnalyzer } from './audioFeatures'
 import { makeFfmpegThumbnail, makeFfprobe } from './probe'
 import { LibraryStore } from './store'
 
@@ -11,6 +12,7 @@ export function libraryStore(): LibraryStore {
     dir: dataDir('library'),
     probe: makeFfprobe(ffprobePath()),
     makeThumbnail: makeFfmpegThumbnail(ffmpegPath()),
+    analyzeAudio: makeAudioAnalyzer(ffmpegPath()),
   })
   return store
 }

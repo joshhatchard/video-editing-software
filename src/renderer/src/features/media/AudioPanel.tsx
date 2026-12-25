@@ -7,6 +7,7 @@ import { api } from '../../lib/api'
 import { useEditor } from '../../store/editor'
 import { errorText, placeAtPlayhead, useImportMedia } from './hooks'
 import { addAssets, formatDuration } from './mediaLogic'
+import { MusicLibrary } from './MusicLibrary'
 
 /** A voiceover file from the computer's voice, as a project asset. */
 export function voiceoverAsset(result: TtsResult, text: string, now = new Date().toISOString()): MediaAsset {
@@ -35,7 +36,7 @@ export function AudioPanel() {
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto" data-testid="audio-panel">
       <section>
         <div className="mb-1 flex items-center">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted">Music</h3>
+          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted">Music in this reel</h3>
           <Button
             variant="outline"
             size="sm"
@@ -79,6 +80,7 @@ export function AudioPanel() {
           </ul>
         )}
       </section>
+      <MusicLibrary />
       <VoiceoverForm />
     </div>
   )
@@ -183,7 +185,12 @@ function VoiceoverForm() {
         >
           {playing ? <Square size={14} /> : <Play size={14} />}
         </Button>
-        <Button size="sm" disabled={!text.trim() || busy !== null} onClick={() => void add()}>
+        <Button
+          size="sm"
+          aria-label="Add voiceover at playhead"
+          disabled={!text.trim() || busy !== null}
+          onClick={() => void add()}
+        >
           <Plus size={14} />
           Add
         </Button>

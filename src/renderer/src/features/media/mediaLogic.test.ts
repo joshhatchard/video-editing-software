@@ -3,6 +3,9 @@ import { fakeAsset, fakeProject } from '@shared/engine/testing'
 import type { LibraryItem, MediaAsset } from '@shared/schema'
 import {
   addAssets,
+  bpmOf,
+  musicFacets,
+  musicSummary,
   droppedPaths,
   filtersFor,
   formatDuration,
@@ -120,5 +123,27 @@ describe('text helpers', () => {
     expect(formatDuration(0)).toBe('–')
     expect(formatDuration(3.4)).toBe('0:03')
     expect(formatDuration(75)).toBe('1:15')
+  })
+})
+
+describe('music helpers', () => {
+  const item = (tags: string[]) => ({ tags }) as LibraryItem
+  it('reads BPM', () => {
+    expect(bpmOf(['upbeat', '124 bpm'])).toBe(124)
+    expect(bpmOf(['upbeat'])).toBeNull()
+  })
+  it('splits tempo and mood facets', () => {
+    expect(
+      musicFacets([item(['124 bpm', 'upbeat', 'hype']), item(['80 bpm', 'slow', 'hype', 'sad'])]),
+    ).toEqual({
+      tempo: ['slow', 'upbeat'],
+      moods: ['hype', 'sad'],
+    })
+  })
+  it('summarises a track', () => {
+    expect(musicSummary({ tags: ['124 bpm', 'upbeat', 'energetic', 'hype', 'happy'] } as LibraryItem)).toBe(
+      '124 bpm · upbeat · hype, happy',
+    )
+    expect(musicSummary({ tags: [] as string[] } as LibraryItem)).toBe('')
   })
 })

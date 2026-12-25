@@ -169,3 +169,49 @@ export function droppedPaths(files: Iterable<File>, pathFor?: (f: File) => strin
   }
   return out
 }
+
+// ---------------------------------------------------------------------------
+// Music library
+// ---------------------------------------------------------------------------
+
+/** Tempo words the library adds from the measured BPM. */
+export const TEMPO_TAGS = ['slow', 'mid tempo', 'upbeat', 'fast'] as const
+/** Mood tags offered as one-tap chips when tagging a track. */
+export const MOOD_SUGGESTIONS = [
+  'chill',
+  'hype',
+  'happy',
+  'sad',
+  'dramatic',
+  'funny',
+  'emotional',
+  'lofi',
+] as const
+const AUTO_TAGS = new Set<string>([...TEMPO_TAGS, 'energetic', 'calm'])
+
+/** "124 bpm" in the tags -> 124. */
+export function bpmOf(tags: readonly string[]): number | null {
+  for (const t of tags) {
+    const m = /^(\d{2,3}) bpm$/.exec(t)
+    if (m) return Number(m[1])
+  }
+  return null
+}
+
+/** The tags worth filtering music by: tempo words first (in order), then moods by how common they are. */
+export function musicFacets(items: readonly LibraryItem[]): { tempo: string[]; moods: string[] } {
+  const present = new Set(items.flatMap((i) => i.tags))
+  const tempo = TEMPO_TAGS.filter((t) => present.has(t))
+  const moods = tagCounts(items)
+    .map((t) => t.tag)
+    .filter((t) => !(TEMPO_TAGS as readonly string[]).includes(t) && bpmOf([t]) === null)
+  return { tempo, moods }
+}
+
+/** Short line under a track: "124 bpm · upbeat · hype, chill". */
+export function musicSummary(item: LibraryItem): string {
+  const bpm = bpmOf(item.tags)
+  const tempo = item.tags.find((t) => (TEMPO_TAGS as readonly string[]).includes(t))
+  const moods = item.tags.filter((t) => !AUTO_TAGS.has(t) && bpmOf([t]) === null)
+  return [bpm ? `${bpm} bpm` : null, tempo, moods.join(', ') || null].filter(Boolean).join(' · ')
+}

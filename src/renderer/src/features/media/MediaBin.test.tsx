@@ -238,7 +238,7 @@ describe('Audio tab', () => {
     await screen.findByRole('option', { name: 'Daniel (en-GB)' })
     fireEvent.change(screen.getByLabelText('Voiceover text'), { target: { value: 'Wait for it' } })
     fireEvent.change(screen.getByLabelText('Voice'), { target: { value: 'Daniel' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add voiceover at playhead' }))
     await waitFor(() =>
       expect(api.tts.speak).toHaveBeenCalledWith({ text: 'Wait for it', voiceId: 'Daniel' }),
     )
@@ -268,5 +268,72 @@ describe('Audio tab', () => {
     )
     expect(a.name.length).toBeLessThanOrEqual(40)
     expect(a).toMatchObject({ kind: 'audio', role: 'voiceover', hasAudio: true })
+  })
+})
+
+describe('Music library', () => {
+  const song = libItem({
+    id: 'lib_song',
+    name: 'sunny day',
+    kind: 'audio',
+    role: 'music',
+    duration: 95,
+    tags: ['124 bpm', 'upbeat', 'energetic', 'happy'],
+  })
+  const slow = libItem({
+    id: 'lib_slow',
+    name: 'rainy',
+    kind: 'audio',
+    role: 'music',
+    duration: 120,
+    tags: ['80 bpm', 'slow', 'sad'],
+  })
+
+  it('lists music with tempo and mood, and filters by tag', async () => {
+    api.library.list.mockImplementation(async (q?: { role?: string }) =>
+      q?.role === 'music' ? [song, slow] : [],
+    )
+    render(<MediaBin />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Audio' }))
+    await screen.findByText('sunny day')
+    expect(screen.getByText(/124 bpm · upbeat · happy/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'slow' }))
+    expect(screen.queryByText('sunny day')).toBeNull()
+    expect(screen.getByText('rainy')).toBeTruthy()
+  })
+
+  it('adds a mood with one tap', async () => {
+    api.library.list.mockImplementation(async (q?: { role?: string }) => (q?.role === 'music' ? [song] : []))
+    api.library.update.mockImplementation(async (_id: string, patch: Partial<LibraryItem>) => ({
+      ...song,
+      ...patch,
+    }))
+    render(<MediaBin />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Audio' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Tag sunny day' }))
+    fireEvent.click(screen.getByRole('button', { name: 'chill' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(api.library.update).toHaveBeenCalledWith('lib_song', { tags: [...song.tags, 'chill'] }),
+    )
+  })
+
+  it('puts a library track under the edit', async () => {
+    const calls = recordApply()
+    api.library.list.mockImplementation(async (q?: { role?: string }) => (q?.role === 'music' ? [song] : []))
+    api.library.toAsset.mockResolvedValue({
+      ...fakeAsset('med_song', 95),
+      kind: 'audio',
+      role: 'music',
+      path: '/clips/lib_song.mp4',
+      name: 'sunny day',
+      libraryItemId: 'lib_song',
+    })
+    render(<MediaBin />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Audio' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add sunny day under the edit' }))
+    await waitFor(() =>
+      expect(calls[0]).toEqual([expect.objectContaining({ op: 'addMusic', mediaId: 'med_song' })]),
+    )
   })
 })
