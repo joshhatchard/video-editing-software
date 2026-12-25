@@ -13,6 +13,16 @@ export const easeInOutCubic = (t: number): number =>
 export const easeOutBack = (t: number, s = 1.70158): number =>
   1 + (s + 1) * Math.pow(t - 1, 3) + s * Math.pow(t - 1, 2)
 
+/** Lands with a few decaying bounces (Penner's easeOutBounce). */
+export function easeOutBounce(t: number): number {
+  const n = 7.5625
+  const d = 2.75
+  if (t < 1 / d) return n * t * t
+  if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75
+  if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375
+  return n * (t -= 2.625 / d) * t + 0.984375
+}
+
 /** 0 at the edges, 1 in the middle of the window. */
 export const bell = (t: number): number => Math.sin(Math.PI * clamp(t))
 

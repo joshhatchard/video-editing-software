@@ -16,6 +16,7 @@ import { EditError } from './errors'
 import { newId } from './ids'
 import { setKeyframes, scaleKeyframes, shiftKeyframes, sliceKeyframes, writeKeyframes } from './keyframes'
 import { addMusic, insertMedia } from './media'
+import { definedOnly, setClipProps, setTrackProps } from './props'
 import { insertTrack, placeOnFreeTrack, trackProblems } from './placement'
 import { ASPECT_SIZES } from './project'
 import {
@@ -104,6 +105,10 @@ function applyOp(p: P, op: EditOp): void {
         ? p.tracks.filter((t) => op.trackIds!.includes(t.id))
         : p.tracks.filter((t) => !t.locked)
       if (op.end <= op.start) throw new EditError('end must be after start')
+      if (op.trackIds && tracks.length && tracks.every((t) => t.locked))
+        throw new EditError(
+          op.trackIds.length > 1 ? 'those tracks are locked' : `track ${tracks[0]!.name} is locked`,
+        )
       for (const t of tracks) cutTrackRange(t, op.start, op.end, op.ripple)
       return
     }
@@ -122,6 +127,7 @@ function applyOp(p: P, op: EditOp): void {
       const hit = mustFind(p, op.clipId)
       const target = op.trackId ? p.tracks.find((t) => t.id === op.trackId) : hit.track
       if (!target) throw new EditError(`track ${op.trackId} not found`)
+      if (target.locked) throw new EditError(`track ${target.name} is locked`)
       const end = op.start + hit.clip.duration
       const clash = target.clips.find(
         (c) => c.id !== hit.clip.id && c.start < end - EPS && clipEnd(c) > op.start + EPS,
@@ -159,18 +165,12 @@ function applyOp(p: P, op: EditOp): void {
     case 'setClipProps': {
       const hit = mustFind(p, op.clipId)
       const c = hit.clip
-      if (op.label !== undefined) c.label = op.label
-      if (c.type !== 'media') {
-        if (op.speed ?? op.volume ?? op.fadeIn ?? op.fadeOut)
-          throw new EditError('speed/volume/fades only apply to media clips')
-        return
-      }
-      if (op.speed !== undefined) changeSpeed(p, hit.track, c, op.speed)
-      if (op.volume !== undefined) c.volume = op.volume
-      if (op.fadeIn !== undefined) c.fadeIn = op.fadeIn
-      if (op.fadeOut !== undefined) c.fadeOut = op.fadeOut
-      return
+      return setClipProps(c, op, (speed) => {
+        if (c.type === 'media') changeSpeed(p, hit.track, c, speed)
+      })
     }
+    case 'setTrackProps':
+      return setTrackProps(p, op)
     case 'setKeyframes':
       return setKeyframes(mustFind(p, op.clipId).clip, op)
     case 'addTransition': {
@@ -230,7 +230,7 @@ function applyOp(p: P, op: EditOp): void {
       const c = mustFind(p, op.clipId).clip
       if (c.type !== 'text') throw new EditError('not a text clip')
       if (op.text !== undefined) c.text = op.text
-      if (op.style) Object.assign(c.style, op.style)
+      if (op.style) Object.assign(c.style, definedOnly(op.style))
       return
     }
     case 'setAspect': {
@@ -248,7 +248,6 @@ function applyOp(p: P, op: EditOp): void {
       )
     // Owned by the engine workstream (WS1); see docs/WORKSTREAMS.md.
     case 'setCaptions':
-    case 'setTrackProps':
       throw new NotImplementedError(op.op)
     default: {
       const never: never = op
@@ -269,6 +268,7 @@ function mustFind(p: P, clipId: string): { track: Draft<Track>; clip: Draft<Clip
   const hit = findClip(p as Project, clipId) as
     { track: Draft<Track>; clip: Draft<Clip>; index: number } | undefined
   if (!hit) throw new EditError(`clip ${clipId} not found`)
+  if (hit.track.locked) throw new EditError(`track ${hit.track.name} is locked`)
   return hit
 }
 

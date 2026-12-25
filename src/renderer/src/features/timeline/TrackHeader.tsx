@@ -1,6 +1,5 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Eye, EyeOff, Lock, LockOpen, Volume2, VolumeX } from 'lucide-react'
-import { produce } from 'immer'
 import type { Track } from '@shared/schema'
 import { cn } from '../../lib/utils'
 import { useEditor } from '../../store/editor'
@@ -8,19 +7,25 @@ import { HEADER_W, rowHeight } from './layout'
 
 type Flag = 'muted' | 'hidden' | 'locked'
 
-/**
- * Track flags aren't in the edit-list vocabulary, so they go through `replace` (still one undo step each).
- */
+/** Mute, hide or lock a track: one `setTrackProps` op, so it shares the edit list's undo. */
 export function toggleTrackFlag(trackId: string, flag: Flag): void {
-  const { project, replace } = useEditor.getState()
+  const { project, apply } = useEditor.getState()
   const track = project.tracks.find((t) => t.id === trackId)
   if (!track) return
-  const next = produce(project, (d) => {
-    const t = d.tracks.find((x) => x.id === trackId)!
-    t[flag] = !t[flag]
-  })
   const verb = { muted: ['Mute', 'Unmute'], hidden: ['Hide', 'Show'], locked: ['Lock', 'Unlock'] }[flag]
-  replace(next, `${track[flag] ? verb[1] : verb[0]} ${track.name}`)
+  apply(
+    [{ op: 'setTrackProps', trackId, [flag]: !track[flag] }],
+    `${track[flag] ? verb[1] : verb[0]} ${track.name}`,
+  )
+}
+
+/** Rename a track. Blank or unchanged names do nothing. */
+export function renameTrack(trackId: string, name: string): void {
+  const { project, apply } = useEditor.getState()
+  const track = project.tracks.find((t) => t.id === trackId)
+  const next = name.trim()
+  if (!track || !next || next === track.name) return
+  apply([{ op: 'setTrackProps', trackId, name: next }], `Rename ${track.name}`)
 }
 
 export function TrackHeader({ track }: { track: Track }) {
@@ -32,11 +37,7 @@ export function TrackHeader({ track }: { track: Track }) {
       className="sticky left-0 z-30 flex shrink-0 items-center gap-1 border-r border-b border-line bg-panel px-2"
       style={{ width: HEADER_W, height: rowHeight(track) }}
     >
-      <span
-        className={cn('min-w-0 flex-1 truncate text-xs', track.main ? 'font-semibold text-fg' : 'text-muted')}
-      >
-        {track.name}
-      </span>
+      <TrackName track={track} />
       {canMute && (
         <FlagButton
           on={track.muted}
@@ -82,5 +83,41 @@ function FlagButton(props: { on: boolean; label: string; onClick: () => void; ch
     >
       {props.children}
     </button>
+  )
+}
+
+/** Track name; double-click to rename (Enter saves, Esc cancels). */
+function TrackName({ track }: { track: Track }) {
+  const [editing, setEditing] = useState(false)
+  if (editing)
+    return (
+      <input
+        aria-label="Track name"
+        defaultValue={track.name}
+        autoFocus
+        onFocus={(e) => e.currentTarget.select()}
+        onPointerDown={(e) => e.stopPropagation()}
+        onBlur={(e) => {
+          renameTrack(track.id, e.currentTarget.value)
+          setEditing(false)
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur()
+          if (e.key === 'Escape') {
+            e.currentTarget.value = track.name
+            e.currentTarget.blur()
+          }
+        }}
+        className="min-w-0 flex-1 rounded border border-accent bg-bg px-1 text-xs text-fg outline-none"
+      />
+    )
+  return (
+    <span
+      title="Double-click to rename"
+      onDoubleClick={() => setEditing(true)}
+      className={cn('min-w-0 flex-1 truncate text-xs', track.main ? 'font-semibold text-fg' : 'text-muted')}
+    >
+      {track.name}
+    </span>
   )
 }
