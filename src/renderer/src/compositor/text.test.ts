@@ -121,3 +121,40 @@ describe('renderText', () => {
     expect(fake.ops).toHaveLength(0)
   })
 })
+
+describe('newer animations', () => {
+  it('bounce drops in from above and lands', () => {
+    expect(textAnimState('bounce', 'none', 0, 3, 10).dy).toBeCloseTo(-0.08)
+    expect(textAnimState('bounce', 'none', 1, 3, 10).dy).toBeCloseTo(0)
+  })
+
+  it('emojiPop springs in with a tilt that settles', () => {
+    const start = textAnimState('emojiPop', 'none', 0, 3, 10)
+    expect(start.scale).toBeCloseTo(0.2)
+    expect(start.rotate).toBeCloseTo(-0.35)
+    expect(
+      Math.max(...[0.1, 0.15, 0.2].map((t) => textAnimState('emojiPop', 'none', t, 3, 10).scale)),
+    ).toBeGreaterThan(1.1)
+    expect(textAnimState('emojiPop', 'none', 1, 3, 10)).toMatchObject({ scale: 1, rotate: 0 })
+  })
+
+  it('karaoke sweeps across most of the clip', () => {
+    expect(textAnimState('karaoke', 'none', 0, 2, 10).fill).toBe(0)
+    expect(textAnimState('karaoke', 'none', 0.85, 2, 10).fill).toBeCloseTo(0.5)
+    expect(textAnimState('karaoke', 'none', 1.9, 2, 10).fill).toBe(1)
+    expect(textAnimState('pop', 'none', 1, 2, 10).fill).toBeNull()
+  })
+
+  it('karaoke text is dim until filled, with the current word part-filled', () => {
+    const { dc, fake } = dcFor(twoClipProject(), 0)
+    // "aaaa bbbb" over 2 s: at 0.85 s half the characters are done → word 0 full, word 1 at 0.
+    renderText(dc, textClip({ text: 'aaaa bbbb', animationIn: 'karaoke', duration: 2 }), 0.85)
+    const [a, b] = fake.calls('fillText')
+    expect(a!.alpha).toBe(1)
+    expect(b!.alpha).toBeCloseTo(0.35)
+    const { dc: dc2, fake: f2 } = dcFor(twoClipProject(), 0)
+    renderText(dc2, textClip({ text: 'aaaa bbbb', animationIn: 'karaoke', duration: 2 }), 1.06)
+    expect(f2.calls('clip')).toHaveLength(1)
+    expect(f2.calls('fillText')).toHaveLength(3)
+  })
+})
