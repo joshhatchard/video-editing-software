@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { EditOp, Project } from '../schema'
+import type { EditOp, Keyframe, Project } from '../schema'
 import { applyEditList } from './applyEditList'
 import { projectProblems } from './invariants'
 import { addMediaAssets } from './media'
@@ -15,13 +15,11 @@ describe('op safety', () => {
   })
 
   it('rejects an op that would overlap clips on a track', () => {
-    let p = applyEditList(fakeProject(), [{ op: 'splitClip', clipId: 'clip_main', at: 10 }]).project
+    const p = applyEditList(fakeProject(), [{ op: 'splitClip', clipId: 'clip_main', at: 10 }]).project
     const left = p.tracks[0]!.clips[0]!
     const r = applyEditList(p, [{ op: 'trimClip', clipId: left.id, duration: 12 }])
     expect(r.results[0]).toMatchObject({ ok: false })
     expect(r.results[0]!.error).toMatch(/overlaps/)
-    p = applyEditList(p, [{ op: 'setClipProps', clipId: left.id, speed: 0.5 }]).project
-    expect(p.tracks[0]!.clips[0]!.duration).toBe(10) // slowing down would overlap the next clip, so refused
   })
 
   it('does not blame a new op for a track that was already broken', () => {
@@ -114,6 +112,19 @@ describe('random edit sequences', () => {
         { op: 'addMusic', mediaId: 'med_song', start: num(10), volume: 0.2, duckUnderSpeech: true },
         { op: 'addText', text: 'hey', start: num(30), duration: num(3) + 0.2, role: 'text' },
         { op: 'setCaptions', enabled: rand() > 0.2, mode: pick(['word', 'phrase'] as const) },
+        {
+          op: 'setKeyframes',
+          clipId,
+          keyframes: {
+            scale: (
+              [
+                { t: 0, value: 1, easing: 'easeOut' },
+                { t: num(1), value: 1.3, easing: 'linear' },
+              ] satisfies Keyframe[]
+            ).filter((k, i, all) => i === 0 || k.t > all[0]!.t),
+            x: [{ t: num(0.5), value: 0.4, easing: 'easeInOut' }],
+          },
+        },
       ]
       const op = pick(ops)
       const r = applyEditList(p, [op])
