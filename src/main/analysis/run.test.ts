@@ -2,15 +2,26 @@ import { describe, expect, it, vi } from 'vitest'
 import { AnalysisResult, type TimeRange } from '@shared/schema'
 import { fakeAsset } from '@shared/engine/testing'
 import { speak } from '@shared/analysis/testing'
+import type { AudioLevels } from './levels'
 import { runAnalysis, type AnalysisDeps } from './run'
 
 const now = (): string => '2026-01-01T00:00:00.000Z'
-const deps = (silences: TimeRange[] | Error): AnalysisDeps & { detect: ReturnType<typeof vi.fn> } => {
+const deps = (
+  silences: TimeRange[] | Error,
+): AnalysisDeps & { detect: ReturnType<typeof vi.fn>; levels: ReturnType<typeof vi.fn> } => {
   const detect = vi.fn(async () => {
     if (silences instanceof Error) throw silences
     return silences
   })
-  return { ffmpegPath: '/bin/ffmpeg', detect, now, log: () => {} }
+  const levels = vi.fn(async () => quietRoom)
+  return { ffmpegPath: '/bin/ffmpeg', detect, levels, now, log: () => {} }
+}
+const quietRoom: AudioLevels = {
+  noiseFloorDb: -70,
+  medianDb: -30,
+  speechDb: -18,
+  windows: 400,
+  envelope: { step: 0.01, db: [] },
 }
 
 describe('runAnalysis', () => {
@@ -30,6 +41,31 @@ describe('runAnalysis', () => {
     expect(reasons).toContain('dead-air-start')
     expect(reasons).toContain('stutter')
     expect(reasons).toContain('dead-air-end')
+  })
+
+  it('raises the silence threshold in a noisy room and says so', async () => {
+    const log = vi.fn()
+    const d = { ...deps([]), log }
+    d.levels.mockResolvedValue({ ...quietRoom, noiseFloorDb: -40 })
+    await runAnalysis(d, fakeAsset('med_a', 6), null)
+    expect(d.detect).toHaveBeenCalledWith(
+      '/bin/ffmpeg',
+      expect.any(String),
+      expect.objectContaining({ thresholdDb: -33.4 }),
+    )
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('silence threshold raised to -33.4 dB'))
+  })
+
+  it('still measures silences when the level pass fails', async () => {
+    const d = deps([{ start: 1, end: 2 }])
+    d.levels.mockRejectedValue(new Error('nope'))
+    const res = await runAnalysis(d, fakeAsset('med_a', 6), null)
+    expect(d.detect).toHaveBeenCalledWith(
+      '/bin/ffmpeg',
+      expect.any(String),
+      expect.objectContaining({ thresholdDb: -38 }),
+    )
+    expect(res.silences).toEqual([{ start: 1, end: 2 }])
   })
 
   it('falls back to word timings when ffmpeg fails', async () => {
