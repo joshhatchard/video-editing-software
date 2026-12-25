@@ -2,6 +2,7 @@ import { useState, type DragEvent } from 'react'
 import { Film, ImagePlus, Music, Plus, Trash2 } from 'lucide-react'
 import type { MediaAsset, MediaRole } from '@shared/schema'
 import { Button } from '../../components/ui/button'
+import { api } from '../../lib/api'
 import { cn } from '../../lib/utils'
 import { useEditor } from '../../store/editor'
 import { hasMediaDrag, setMediaDrag } from './dnd'
@@ -35,9 +36,9 @@ export function ProjectMediaPanel() {
     e.preventDefault()
     setOver(false)
     if (hasMediaDrag(e.dataTransfer)) return // a bin item dropped back on the bin
-    const paths = droppedPaths(Array.from(e.dataTransfer.files))
+    const paths = droppedPaths(Array.from(e.dataTransfer.files), api?.files?.pathFor)
     if (!paths.length) {
-      setError('Use the buttons above to import (dropping files here needs a newer app build).')
+      setError("Those files couldn't be read. Try the buttons above.")
       return
     }
     const byRole = groupDroppedPaths(paths)
