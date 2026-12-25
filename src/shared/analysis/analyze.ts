@@ -19,6 +19,8 @@ import {
   silencesToCuts,
   wordGapSilences,
 } from './detect'
+import { snapCutsToQuiet, type Envelope } from './energy'
+import { fitWordsToAudio } from './fit'
 import { round, unionRanges } from './ranges'
 
 export type AnalyzeInput = {
@@ -32,6 +34,8 @@ export type AnalyzeInput = {
    */
   silences: TimeRange[] | null
   settings?: Partial<AnalysisSettings>
+  /** Loudness every few ms; when given, transcript-based cut edges move into the quietest spot nearby. */
+  energy?: Envelope
   /** Inject for deterministic tests. */
   now?: () => string
   makeId?: () => string
@@ -50,10 +54,17 @@ export function analyze(input: AnalyzeInput): AnalysisResult {
   const s = resolveSettings(input.settings)
   const { mediaId, duration, transcript } = input
   const ctx = { mediaId, makeId: input.makeId }
-  const t = transcript && transcript.words.length ? { ...transcript, mediaId } : null
-  const words = t?.words ?? []
-
   const measured = input.silences ? unionRanges(input.silences) : null
+  // Word timings from the transcriber can run through pauses; line them up with the measured audio.
+  const t =
+    transcript && transcript.words.length
+      ? {
+          ...transcript,
+          mediaId,
+          words: measured ? fitWordsToAudio(transcript.words, measured) : transcript.words,
+        }
+      : null
+  const words = t?.words ?? []
   const silences = measured ?? (t ? wordGapSilences(t, Math.min(0.2, s.minSilence), duration) : [])
 
   const all: CutSuggestion[] = []
@@ -70,14 +81,20 @@ export function analyze(input: AnalyzeInput): AnalysisResult {
   let retakes: AnalysisResult['retakes'] = []
   if (t) {
     all.push(...deadAirCuts(t, s, duration, ctx))
-    all.push(...findFillers(t, s, ctx))
     if (measured) all.push(...findVoicedGaps(t, measured, s, ctx))
-    all.push(...findStutters(t, s, ctx))
+    const wordCuts = [...findFillers(t, s, ctx), ...findStutters(t, s, ctx)]
     if (s.detectRetakes) {
       const spans = findRetakeSpans(t, s)
       retakes = retakeGroupsFromSpans(t, spans)
-      all.push(...retakesToCuts(t, spans, s, ctx))
+      wordCuts.push(...retakesToCuts(t, spans, s, ctx))
     }
+    all.push(
+      ...snapCutsToQuiet(wordCuts, input.energy, {
+        duration,
+        silences: measured ?? [],
+        padding: s.padding,
+      }),
+    )
   }
 
   const protect = words.map((w) => ({ start: w.start, end: w.end }))

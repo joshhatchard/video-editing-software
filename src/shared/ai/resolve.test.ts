@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { resolveEditList, withAssets, type ResolveDeps } from './resolve'
+import { resolveEditList, type ResolveDeps } from './resolve'
 import { describeOp, time } from './describe'
-import { applyEditList } from '../engine'
+import { addMediaAssets, applyEditList } from '../engine'
 import { fakeAsset, fakeProject } from '../engine/testing'
 import type { EditList, MediaAsset } from '../schema'
 
@@ -139,16 +139,7 @@ describe('resolveEditList', () => {
   })
 })
 
-describe('withAssets', () => {
-  it('appends new media without duplicates and keeps the project when nothing is new', () => {
-    const p = fakeProject()
-    expect(withAssets(p, [])).toBe(p)
-    expect(withAssets(p, [fakeAsset('med_a')])).toBe(p)
-    const next = withAssets(p, [memeAsset('med_m')])
-    expect(next.media.map((m) => m.id)).toEqual(['med_a', 'med_m'])
-    expect(p.media).toHaveLength(1)
-  })
-
+describe('resolved edits', () => {
   it('produces a project the engine applies as one step: cut, meme cutaway and voiceover', async () => {
     const p = fakeProject()
     const out = await resolveEditList(
@@ -171,7 +162,7 @@ describe('withAssets', () => {
       },
       deps(),
     )
-    const result = applyEditList(withAssets(p, out.newAssets), out.editList)
+    const result = applyEditList(addMediaAssets(p, out.newAssets), out.editList)
     expect(result.results.map((r) => r.ok)).toEqual([true, true, true])
     expect(result.project.media.map((m) => m.id)).toEqual(['med_a', 'med_lib_cat', 'med_vo'])
   })

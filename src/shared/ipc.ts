@@ -90,6 +90,12 @@ export interface Api {
     remove(id: string): Promise<void>
     /** Turns a library item into a MediaAsset the project can reference. */
     toAsset(id: string): Promise<MediaAsset>
+    /**
+     * Suggests tags and a description for each item from a few frames, its file name and any speech, using the
+     * selected AI provider (the mock tagger in tests). Adds tags to the user's own and fills only an empty description.
+     * Returns the updated items; items that couldn't be tagged are left out.
+     */
+    autoTag(ids: string[]): Promise<LibraryItem[]>
   }
   tts: {
     voices(): Promise<TtsVoice[]>
@@ -120,7 +126,7 @@ export const IPC_CHANNELS = {
   transcribe: ['run', 'cancel'],
   analysis: ['run'],
   ai: ['providers', 'getSettings', 'setSettings', 'edit', 'cancel'],
-  library: ['list', 'add', 'update', 'remove', 'toAsset'],
+  library: ['list', 'add', 'update', 'remove', 'toAsset', 'autoTag'],
   tts: ['voices', 'speak'],
   render: ['start', 'cancel'],
 } as const satisfies { [K in Exclude<keyof Api, 'on' | 'files'>]: readonly (keyof Api[K])[] }
