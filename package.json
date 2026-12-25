@@ -21,7 +21,9 @@
     "dist": "electron-vite build && electron-builder",
     "dist:mac": "electron-vite build && electron-builder --mac",
     "dist:win": "electron-vite build && electron-builder --win",
-    "fixtures": "node scripts/make-fixtures.mjs"
+    "fixtures": "node scripts/make-fixtures.mjs",
+    "postinstall": "node scripts/ensure-electron.mjs",
+    "setup:electron": "node scripts/ensure-electron.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
