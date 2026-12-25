@@ -143,6 +143,20 @@ describe('Inspector', () => {
       expect((clip(textId()) as TextClip).style).toMatchObject({ color: '#ff00aa', uppercase: true })
     })
 
+    it('turns on an outline sized relative to the text and adjusts its width', () => {
+      render(<Inspector />)
+      fireEvent.click(screen.getByRole('switch', { name: 'Outline' }))
+      expect((clip(textId()) as TextClip).style.strokeWidth).toBe(0.08)
+      drag('Outline width', 0.15)
+      expect((clip(textId()) as TextClip).style.strokeWidth).toBe(0.15)
+    })
+
+    it('labels clip fades as sound fades', () => {
+      state().select(['clip_a'])
+      render(<Inspector />)
+      expect(screen.getByRole('slider', { name: 'Sound fade in' })).toBeTruthy()
+    })
+
     it('changes position and animation', () => {
       render(<Inspector />)
       drag('Up/down', 0.8)
@@ -179,6 +193,21 @@ describe('Inspector', () => {
         { op: 'setCaptions', enabled: true, mode: 'phrase' },
         { op: 'setCaptions', enabled: true, y: 0.2 },
         { op: 'setCaptions', enabled: true, highlightColor: '#00ffcc' },
+      ])
+    })
+
+    it('applies a caption look in one step', () => {
+      const calls = record()
+      render(<Inspector />)
+      fireEvent.click(screen.getByRole('radio', { name: 'White boxed' }))
+      expect(calls).toHaveLength(1)
+      expect(calls[0]).toEqual([
+        expect.objectContaining({
+          op: 'setCaptions',
+          enabled: true,
+          mode: 'phrase',
+          style: expect.objectContaining({ backgroundColor: '#ffffff' }),
+        }),
       ])
     })
 

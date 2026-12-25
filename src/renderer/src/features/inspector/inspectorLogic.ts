@@ -182,7 +182,7 @@ export function newEffect(type: EffectType, clip: MediaClip, offset = 0): Omit<E
 // Text styles
 // ---------------------------------------------------------------------------
 
-/** Starting points for on-screen text. Original looks, tuned for 9:16. */
+/** Starting points for on-screen text. Original looks, tuned for 9:16. `strokeWidth` is a fraction of the font size. */
 export const TEXT_PRESETS: { id: string; label: string; style: Partial<TextStyle> }[] = [
   {
     id: 'bold',
@@ -203,7 +203,7 @@ export const TEXT_PRESETS: { id: string; label: string; style: Partial<TextStyle
       color: '#ffffff',
       fontWeight: 900,
       strokeColor: '#000000',
-      strokeWidth: 0.006,
+      strokeWidth: 0.1,
       shadow: false,
       backgroundColor: undefined,
     },
@@ -227,7 +227,7 @@ export const TEXT_PRESETS: { id: string; label: string; style: Partial<TextStyle
       color: '#ffe600',
       fontWeight: 900,
       strokeColor: '#000000',
-      strokeWidth: 0.005,
+      strokeWidth: 0.08,
       uppercase: true,
       shadow: true,
     },
@@ -285,7 +285,7 @@ export function captionSettings(project: Project): CaptionSettings {
     enabled: cap?.enabled ?? false,
     mode: cap?.mode ?? 'word',
     style: fullStyle(
-      cap?.style ?? { fontSize: 0.055, fontWeight: 900, strokeColor: '#000000', strokeWidth: 0.005 },
+      cap?.style ?? { fontSize: 0.055, fontWeight: 900, strokeColor: '#000000', strokeWidth: 0.08 },
     ),
     highlightColor: cap?.highlightColor ?? '#ffe600',
     y: cap?.y ?? 0.72,
@@ -305,6 +305,90 @@ export function captionOp(
     ...(patch.highlightColor ? { highlightColor: patch.highlightColor } : {}),
     ...(patch.y !== undefined ? { y: clamp(patch.y, 0.05, 0.95) } : {}),
   }
+}
+
+/** Ready-made caption looks. Picking one sets mode, style, highlight and position in one undo step. */
+export const CAPTION_PRESETS: {
+  id: string
+  label: string
+  mode: CaptionMode
+  style: Partial<TextStyle>
+  highlightColor: string
+  y: number
+}[] = [
+  {
+    id: 'viral',
+    label: 'Bold yellow',
+    mode: 'word',
+    style: {
+      color: '#ffffff',
+      fontWeight: 900,
+      fontSize: 0.058,
+      strokeColor: '#000000',
+      strokeWidth: 0.1,
+      shadow: true,
+      uppercase: true,
+      backgroundColor: undefined,
+    },
+    highlightColor: '#ffe600',
+    y: 0.72,
+  },
+  {
+    id: 'boxed',
+    label: 'White boxed',
+    mode: 'phrase',
+    style: {
+      color: '#000000',
+      fontWeight: 700,
+      fontSize: 0.04,
+      strokeWidth: 0,
+      shadow: false,
+      uppercase: false,
+      backgroundColor: '#ffffff',
+    },
+    highlightColor: '#000000',
+    y: 0.72,
+  },
+  {
+    id: 'minimal',
+    label: 'Minimal',
+    mode: 'phrase',
+    style: {
+      color: '#ffffff',
+      fontWeight: 500,
+      fontSize: 0.036,
+      strokeWidth: 0,
+      shadow: true,
+      uppercase: false,
+      backgroundColor: undefined,
+    },
+    highlightColor: '#ffffff',
+    y: 0.85,
+  },
+]
+
+export function captionPresetOp(id: string): EditOp | null {
+  const p = CAPTION_PRESETS.find((x) => x.id === id)
+  if (!p) return null
+  return {
+    op: 'setCaptions',
+    enabled: true,
+    mode: p.mode,
+    style: { ...p.style },
+    highlightColor: p.highlightColor,
+    y: p.y,
+  }
+}
+
+/** The caption preset the current settings match, if any. */
+export function matchingCaptionPreset(cap: CaptionSettings): string | null {
+  for (const p of CAPTION_PRESETS) {
+    if (p.mode !== cap.mode || Math.abs(p.y - cap.y) > 0.01) continue
+    if (p.mode === 'word' && p.highlightColor !== cap.highlightColor) continue
+    const ok = Object.entries(p.style).every(([k, v]) => (cap.style as Record<string, unknown>)[k] === v)
+    if (ok) return p.id
+  }
+  return null
 }
 
 /** Where captions sit, as named spots. */

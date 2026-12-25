@@ -16,11 +16,14 @@ import { ColorField, Row, Section, Segmented, Select, Slider, TextField, Toggle 
 import {
   ANIMATION_LABEL,
   CAPTION_POSITIONS,
+  CAPTION_PRESETS,
   captionOp,
+  captionPresetOp,
   captionSettings,
   clipPropsOps,
   EFFECT_LABEL,
   fullStyle,
+  matchingCaptionPreset,
   matchingPreset,
   neighbours,
   newEffect,
@@ -139,7 +142,7 @@ function MediaClipPanel({
               onCommit={(volume) => props({ volume }, 'Change volume')}
             />
             <Slider
-              label="Fade in"
+              label="Sound fade in"
               value={clip.fadeIn}
               min={0}
               max={Math.min(2, clip.duration / 2)}
@@ -148,7 +151,7 @@ function MediaClipPanel({
               onCommit={(fadeIn) => props({ fadeIn }, 'Fade in')}
             />
             <Slider
-              label="Fade out"
+              label="Sound fade out"
               value={clip.fadeOut}
               min={0}
               max={Math.min(2, clip.duration / 2)}
@@ -415,17 +418,29 @@ function TextClipPanel({ clip, edit, change }: Edits & { clip: TextClip }) {
           checked={style.strokeWidth > 0}
           onChange={(on) =>
             setStyle(
-              on ? { strokeWidth: 0.005, strokeColor: style.strokeColor ?? '#000000' } : { strokeWidth: 0 },
+              on ? { strokeWidth: 0.08, strokeColor: style.strokeColor ?? '#000000' } : { strokeWidth: 0 },
               on ? 'Add outline' : 'Remove outline',
             )
           }
         />
         {style.strokeWidth > 0 && (
-          <ColorField
-            label="Outline colour"
-            value={style.strokeColor ?? '#000000'}
-            onChange={(strokeColor) => setStyle({ strokeColor }, 'Outline colour')}
-          />
+          <>
+            <ColorField
+              label="Outline colour"
+              value={style.strokeColor ?? '#000000'}
+              onChange={(strokeColor) => setStyle({ strokeColor }, 'Outline colour')}
+            />
+            {/* strokeWidth is a fraction of the font size, so the outline scales with the text. */}
+            <Slider
+              label="Outline width"
+              value={style.strokeWidth}
+              min={0.02}
+              max={0.25}
+              step={0.01}
+              format={pct}
+              onCommit={(strokeWidth) => setStyle({ strokeWidth }, 'Outline width')}
+            />
+          </>
         )}
         <Toggle
           label="Background"
@@ -506,6 +521,15 @@ function CaptionsPanel({ project, edit }: Edits & { project: Project }) {
         label="Show captions"
         checked={cap.enabled}
         onChange={(enabled) => set({ enabled }, enabled ? 'Turn captions on' : 'Turn captions off')}
+      />
+      <Segmented
+        label="Look"
+        value={matchingCaptionPreset(cap)}
+        options={CAPTION_PRESETS.map((p) => ({ value: p.id, label: p.label }))}
+        onChange={(id) => {
+          const op = captionPresetOp(id)
+          if (op) edit([op], 'Caption look')
+        }}
       />
       <Segmented
         label="Style"

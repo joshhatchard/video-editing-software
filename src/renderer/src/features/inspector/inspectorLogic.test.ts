@@ -3,10 +3,14 @@ import { applyEditList } from '@shared/engine'
 import { fakeMediaClip, fakeProject } from '@shared/engine/testing'
 import type { Project, TextClip } from '@shared/schema'
 import {
+  CAPTION_PRESETS,
   captionOp,
+  captionPresetOp,
   captionSettings,
+  type CaptionSettings,
   clipPropsOps,
   fullStyle,
+  matchingCaptionPreset,
   matchingPreset,
   neighbours,
   newEffect,
@@ -203,5 +207,30 @@ describe('captions', () => {
       y: 0.95,
       style: { color: '#ffffff' },
     })
+  })
+})
+
+describe('caption presets', () => {
+  it('each preset is one setCaptions op that turns captions on', () => {
+    for (const p of CAPTION_PRESETS) {
+      expect(captionPresetOp(p.id)).toMatchObject({ op: 'setCaptions', enabled: true, mode: p.mode, y: p.y })
+    }
+    expect(captionPresetOp('nope')).toBeNull()
+  })
+  it('recognises the preset the captions currently use', () => {
+    for (const p of CAPTION_PRESETS) {
+      const cap: CaptionSettings = {
+        enabled: true,
+        mode: p.mode,
+        style: fullStyle(p.style),
+        highlightColor: p.highlightColor,
+        y: p.y,
+      }
+      expect(matchingCaptionPreset(cap)).toBe(p.id)
+    }
+    expect(matchingCaptionPreset(captionSettings(fakeProject()))).toBeNull()
+  })
+  it('offers the three looks', () => {
+    expect(CAPTION_PRESETS.map((p) => p.label)).toEqual(['Bold yellow', 'White boxed', 'Minimal'])
   })
 })
