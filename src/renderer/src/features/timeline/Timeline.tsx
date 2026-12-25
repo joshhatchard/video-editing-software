@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent as ReactDragEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react'
 import { Plus, X } from 'lucide-react'
 import { clipEnd, findClip, projectDuration, snapToFrame } from '@shared/engine'
 import type { Clip, Project, Track } from '@shared/schema'
@@ -6,6 +13,7 @@ import { cn } from '../../lib/utils'
 import { useEditor } from '../../store/editor'
 import { runTimelineAction } from './actions'
 import { ClipView, type ClipPart } from './ClipView'
+import { acceptsDrag, dropTargetFor, handleTimelineDrop } from './drop'
 import { edgeScrollSpeed, zoomAround } from './geometry'
 import { useShuttle } from './hooks'
 import { isTypingTarget, keyToAction } from './keymap'
@@ -99,6 +107,9 @@ export function Timeline() {
   const dragRef = useRef<Drag | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
   const [view, setView] = useState({ left: 0, width: 1200 })
+  /** Where a drag from the media bin or the desktop would land. */
+  const [dropHint, setDropHint] = useState<{ time: number; trackId?: string } | null>(null)
+  const [dropError, setDropError] = useState<string | null>(null)
 
   const duration = projectDuration(project)
   const laneSeconds = Math.max(duration + TAIL_SECONDS, (view.width - HEADER_W) / zoom)
@@ -358,6 +369,47 @@ export function Timeline() {
     )
   }
 
+  // ------------------------------------------------------------------ drops from the bin and desktop
+
+  const dropPoint = (e: ReactDragEvent) => {
+    const s = useEditor.getState()
+    const time = snapTime(timeAtX(e.clientX), snapPoints(s.project, s.time), {
+      zoom: s.zoom,
+      fps: s.project.settings.fps,
+      enabled: useTimelineUi.getState().snapping && !e.altKey,
+    }).time
+    return { time, trackId: trackAtY(e.clientY) }
+  }
+
+  const onDragOver = (e: ReactDragEvent) => {
+    if (!acceptsDrag(e.dataTransfer.types)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+    const next = dropPoint(e)
+    setDropHint((h) => (h && h.time === next.time && h.trackId === next.trackId ? h : next))
+  }
+
+  const onDragLeave = (e: ReactDragEvent) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropHint(null)
+  }
+
+  const onDrop = async (e: ReactDragEvent) => {
+    if (!acceptsDrag(e.dataTransfer.types)) return
+    e.preventDefault()
+    const { time, trackId } = dropPoint(e)
+    setDropHint(null)
+    const track = useEditor.getState().project.tracks.find((t) => t.id === trackId)
+    // The drop data must be read before the first await; handleTimelineDrop does that synchronously.
+    const err = await handleTimelineDrop(e.dataTransfer, time, dropTargetFor(track))
+    setDropError(err)
+  }
+
+  useEffect(() => {
+    if (!dropError) return
+    const id = setTimeout(() => setDropError(null), 6000)
+    return () => clearTimeout(id)
+  }, [dropError])
+
   // ------------------------------------------------------------------ keyboard, wheel, scroll
 
   useEffect(() => {
@@ -463,9 +515,24 @@ export function Timeline() {
     c.type === 'media' ? project.media.find((m) => m.id === c.mediaId) : undefined
 
   return (
-    <div className="flex h-full flex-col bg-panel" data-testid="timeline">
+    <div className="relative flex h-full flex-col bg-panel" data-testid="timeline">
       <Toolbar viewportWidth={viewportWidth} />
-      <div ref={scroller} className="relative min-h-0 flex-1 overflow-auto" data-testid="timeline-scroller">
+      {dropError && (
+        <div
+          role="status"
+          className="absolute bottom-3 left-3 z-50 max-w-sm rounded-md border border-red-500/60 bg-panel-2 px-3 py-2 text-xs text-fg shadow-xl"
+        >
+          {dropError}
+        </div>
+      )}
+      <div
+        ref={scroller}
+        className="relative min-h-0 flex-1 overflow-auto"
+        data-testid="timeline-scroller"
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={(e) => void onDrop(e)}
+      >
         <div
           ref={content}
           className="relative"
@@ -484,7 +551,11 @@ export function Timeline() {
               key={track.id}
               data-testid="timeline-track"
               data-track-id={track.id}
-              className={cn('group/row flex', track.hidden && 'opacity-50')}
+              className={cn(
+                'group/row flex',
+                track.hidden && 'opacity-50',
+                dropHint?.trackId === track.id && 'bg-accent/10',
+              )}
               style={{ height: rowHeight(track) }}
             >
               <TrackHeader track={track} />
@@ -546,6 +617,13 @@ export function Timeline() {
                 top: Math.min(box.y0, box.y1),
                 height: Math.abs(box.y1 - box.y0),
               }}
+            />
+          )}
+          {dropHint && (
+            <div
+              data-testid="drop-indicator"
+              className="pointer-events-none absolute top-0 bottom-0 z-40 w-0.5 bg-accent"
+              style={{ left: HEADER_W + dropHint.time * zoom }}
             />
           )}
           {guide !== undefined && guide * zoom >= view.left && (
