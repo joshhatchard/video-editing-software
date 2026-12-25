@@ -1,5 +1,5 @@
-import { applyEditList, mainTrack } from '@shared/engine'
-import { resolveEditList, withAssets, type ResolveProblem } from '@shared/ai/resolve'
+import { addMediaAssets, applyEditList, mainTrack } from '@shared/engine'
+import { resolveEditList, type ResolveProblem } from '@shared/ai/resolve'
 import type { Api } from '@shared/ipc'
 import type {
   AiEditResponse,
@@ -98,7 +98,7 @@ export async function runTurn(deps: TurnDeps, req: TurnRequest): Promise<TurnOut
   // Apply to whatever the project is NOW (the user may have kept editing while the AI worked).
   const before = deps.getProject()
   const placed = applyEditList(before, footagePlacementOps(before))
-  const result = applyEditList(withAssets(placed.project, resolved.newAssets), resolved.editList)
+  const result = applyEditList(addMediaAssets(placed.project, resolved.newAssets), resolved.editList)
   const label = `AI: ${response.editList.summary || req.instruction || 'edit'}`.slice(0, 80)
   if (placed.changed || result.changed || resolved.newAssets.length) deps.commit(result.project, label)
   return {
