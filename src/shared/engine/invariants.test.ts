@@ -3,7 +3,7 @@ import type { EditOp, Project } from '../schema'
 import { applyEditList } from './applyEditList'
 import { projectProblems } from './invariants'
 import { addMediaAssets } from './media'
-import { fakeAsset, fakeMediaClip, fakeProject } from './testing'
+import { fakeAsset, fakeMediaClip, fakeProject, fakeTranscript, spacedWords } from './testing'
 
 describe('op safety', () => {
   it('an op that fails halfway leaves no partial change', () => {
@@ -83,10 +83,13 @@ describe('random edit sequences', () => {
     const rand = rng(seed)
     const pick = <T>(xs: T[]): T => xs[Math.floor(rand() * xs.length)]!
     const num = (max: number) => Math.round(rand() * max * 100) / 100
-    let p: Project = addMediaAssets(fakeProject(), [
+    const base = fakeProject()
+    base.transcripts = { med_a: fakeTranscript('med_a', spacedWords('word '.repeat(70).trim(), 0.5, 0.4)) }
+    let p: Project = addMediaAssets(base, [
       { ...fakeAsset('med_meme', 3), role: 'meme' },
       { ...fakeAsset('med_song', 7), kind: 'audio', role: 'music' },
     ])
+    p = applyEditList(p, [{ op: 'setCaptions', enabled: true }]).project
     let applied = 0
     for (let step = 0; step < 300; step++) {
       const clips = p.tracks.flatMap((t) => t.clips)
@@ -110,6 +113,7 @@ describe('random edit sequences', () => {
         },
         { op: 'addMusic', mediaId: 'med_song', start: num(10), volume: 0.2, duckUnderSpeech: true },
         { op: 'addText', text: 'hey', start: num(30), duration: num(3) + 0.2, role: 'text' },
+        { op: 'setCaptions', enabled: rand() > 0.2, mode: pick(['word', 'phrase'] as const) },
       ]
       const op = pick(ops)
       const r = applyEditList(p, [op])
