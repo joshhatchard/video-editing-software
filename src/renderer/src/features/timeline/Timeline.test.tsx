@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeMediaClip, fakeProject } from '@shared/engine/testing'
 import { useEditor } from '../../store/editor'
@@ -37,6 +37,13 @@ afterEach(cleanup)
 
 const clip = (id: string) => document.querySelector(`[data-clip-id="${id}"]`) as HTMLElement
 const mainClips = () => useEditor.getState().project.tracks[0]!.clips
+
+/** jsdom has no DragEvent, so give the generic event its pointer position by hand. */
+function dragEvent(kind: 'dragOver' | 'drop', el: Element, x: number, y: number, dataTransfer: object) {
+  const ev = createEvent[kind](el, { dataTransfer })
+  Object.defineProperties(ev, { clientX: { value: x }, clientY: { value: y } })
+  fireEvent(el, ev)
+}
 
 function drag(el: Element, from: number, to: number, y = 0) {
   fireEvent.pointerDown(el, { button: 0, clientX: from, clientY: y, pointerId: 1 })
@@ -198,5 +205,36 @@ describe('<Timeline>', () => {
     const project = useEditor.getState().project
     expect(project.tracks[1]!.clips.map((c) => c.id)).toEqual(['b'])
     expect(project.tracks[1]!.id).toBe(cutaways)
+  })
+
+  it('shows where a bin item would land and places it on drop', async () => {
+    render(<Timeline />)
+    const payload = JSON.stringify({ source: 'project', mediaId: 'med_a', name: 'med_a.mp4' })
+    const dataTransfer = {
+      types: ['application/x-cutroom-media', 'text/plain'],
+      getData: (t: string) => (t === 'application/x-cutroom-media' ? payload : ''),
+      files: [],
+      dropEffect: 'none',
+    }
+    const scroller = screen.getByTestId('timeline-scroller')
+    const y = RULER_H + 60 + 10 // Cutaways row
+    dragEvent('dragOver', scroller, HEADER_W + 6 * 80, y, dataTransfer)
+    expect(screen.getByTestId('drop-indicator').style.left).toBe(`${HEADER_W + 480}px`)
+    await act(async () => {
+      dragEvent('drop', scroller, HEADER_W + 6 * 80, y, dataTransfer)
+    })
+    expect(screen.queryByTestId('drop-indicator')).toBeNull()
+    expect(useEditor.getState().project.tracks[1]!.clips[0]).toMatchObject({ mediaId: 'med_a', start: 6 })
+  })
+
+  it('ignores drags it cannot take', () => {
+    render(<Timeline />)
+    const scroller = screen.getByTestId('timeline-scroller')
+    dragEvent('dragOver', scroller, HEADER_W + 80, RULER_H + 10, {
+      types: ['text/plain'],
+      getData: () => '',
+      files: [],
+    })
+    expect(screen.queryByTestId('drop-indicator')).toBeNull()
   })
 })
