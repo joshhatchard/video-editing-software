@@ -31,6 +31,8 @@ import {
 } from './timeline'
 import { cutTrackRange, followRemoval, followRetime, splitAt } from './trackOps'
 
+import { NotImplementedError } from './errors'
+
 export { EditError, NotImplementedError } from './errors'
 
 export interface ApplyResult {
@@ -249,6 +251,8 @@ function applyOp(p: P, op: EditOp): void {
       )
     case 'setCaptions':
       return setCaptions(p, op)
+    case 'setTrackProps':
+      throw new NotImplementedError(op.op)
     default: {
       const never: never = op
       throw new EditError(`unknown op ${(never as { op: string }).op}`)

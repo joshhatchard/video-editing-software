@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { Color } from './common'
+import { Color, patchOf } from './common'
 
 export const TextStyle = z.object({
   fontFamily: z.string().default('Inter'),
@@ -22,6 +22,10 @@ export const TextStyle = z.object({
 })
 export type TextStyle = z.infer<typeof TextStyle>
 
+/** Some fields of a TextStyle, with no defaults filled in. */
+export const TextStylePatch = patchOf(TextStyle)
+export type TextStylePatch = z.infer<typeof TextStylePatch>
+
 /** Position and look of a visual layer, relative to the frame. x/y are the layer centre in 0..1 frame coordinates. */
 export const Transform = z.object({
   x: z.number().default(0.5),
@@ -31,5 +35,9 @@ export const Transform = z.object({
   opacity: z.number().min(0).max(1).default(1),
 })
 export type Transform = z.infer<typeof Transform>
+
+/** Some fields of a Transform, with no defaults filled in. */
+export const TransformPatch = patchOf(Transform)
+export type TransformPatch = z.infer<typeof TransformPatch>
 
 export const DEFAULT_TRANSFORM: Transform = { x: 0.5, y: 0.5, scale: 1, rotation: 0, opacity: 1 }

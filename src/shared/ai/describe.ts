@@ -24,8 +24,23 @@ export function describeOp(op: EditOp, project?: Project): string {
         op.fadeIn !== undefined && `fade in ${op.fadeIn}s`,
         op.fadeOut !== undefined && `fade out ${op.fadeOut}s`,
         op.label !== undefined && `label "${op.label}"`,
+        op.fit !== undefined && (op.fit === 'cover' ? 'fill the frame' : 'show the whole picture'),
+        op.ducking !== undefined && (op.ducking ? 'lower music under it' : 'stop lowering music'),
+        op.transform !== undefined && 'position/size',
+        op.animationIn !== undefined && `animate in: ${op.animationIn}`,
+        op.animationOut !== undefined && `animate out: ${op.animationOut}`,
       ].filter(Boolean)
       return `Change clip: ${parts.join(', ') || 'properties'}`
+    }
+    case 'setTrackProps': {
+      const parts = [
+        op.name !== undefined && `rename to "${op.name}"`,
+        op.muted !== undefined && (op.muted ? 'mute' : 'unmute'),
+        op.hidden !== undefined && (op.hidden ? 'hide' : 'show'),
+        op.locked !== undefined && (op.locked ? 'lock' : 'unlock'),
+        op.volume !== undefined && `volume ${Math.round(op.volume * 100)}%`,
+      ].filter(Boolean)
+      return `Track: ${parts.join(', ') || 'no change'}`
     }
     case 'insertMedia': {
       const what = op.placement === 'audio' ? 'Add audio' : op.placement === 'main' ? 'Insert' : 'Cut away to'
