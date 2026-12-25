@@ -14,6 +14,7 @@ import {
 } from '../schema'
 import { EditError } from './errors'
 import { newId } from './ids'
+import { setKeyframes, scaleKeyframes, shiftKeyframes, sliceKeyframes, writeKeyframes } from './keyframes'
 import { addMusic, insertMedia } from './media'
 import { insertTrack, placeOnFreeTrack, trackProblems } from './placement'
 import { ASPECT_SIZES } from './project'
@@ -27,7 +28,7 @@ import {
   sourceOut,
   sourceToTimeline,
 } from './timeline'
-import { cutTrackRange, followRemoval, splitAt } from './trackOps'
+import { cutTrackRange, followRemoval, followRetime, splitAt } from './trackOps'
 
 import { NotImplementedError } from './errors'
 
@@ -138,11 +139,19 @@ function applyOp(p: P, op: EditOp): void {
       if (op.start !== undefined) {
         const delta = op.start - c.start
         if (c.type === 'media') c.sourceIn = Math.max(0, c.sourceIn + delta * c.speed)
+        // The content stays where it was on the timeline, so its animation does too.
+        writeKeyframes(
+          c,
+          delta > 0 ? sliceKeyframes(c.keyframes, delta, c.duration) : shiftKeyframes(c.keyframes, -delta),
+        )
         c.start = op.start
         c.duration = c.duration - delta
       }
       if (op.sourceIn !== undefined && c.type === 'media') c.sourceIn = op.sourceIn
-      if (op.duration !== undefined) c.duration = op.duration
+      if (op.duration !== undefined) {
+        if (op.duration < c.duration) writeKeyframes(c, sliceKeyframes(c.keyframes, 0, op.duration))
+        c.duration = op.duration
+      }
       if (c.duration <= EPS) throw new EditError('trim leaves nothing')
       sortClips(hit.track)
       return
@@ -156,16 +165,14 @@ function applyOp(p: P, op: EditOp): void {
           throw new EditError('speed/volume/fades only apply to media clips')
         return
       }
-      if (op.speed !== undefined) {
-        const srcLen = c.duration * c.speed
-        c.speed = op.speed
-        c.duration = srcLen / op.speed
-      }
+      if (op.speed !== undefined) changeSpeed(p, hit.track, c, op.speed)
       if (op.volume !== undefined) c.volume = op.volume
       if (op.fadeIn !== undefined) c.fadeIn = op.fadeIn
       if (op.fadeOut !== undefined) c.fadeOut = op.fadeOut
       return
     }
+    case 'setKeyframes':
+      return setKeyframes(mustFind(p, op.clipId).clip, op)
     case 'addTransition': {
       const a = mustFind(p, op.fromClipId)
       const b = mustFind(p, op.toClipId)
@@ -241,7 +248,6 @@ function applyOp(p: P, op: EditOp): void {
       )
     // Owned by the engine workstream (WS1); see docs/WORKSTREAMS.md.
     case 'setCaptions':
-    case 'setKeyframes':
     case 'setTrackProps':
       throw new NotImplementedError(op.op)
     default: {
@@ -291,6 +297,37 @@ function cutSource(p: P, mediaId: string, sourceStart: number, sourceEnd: number
     cutTrackRange(main, r.start, r.end, true)
     for (const t of p.tracks) if (t !== main) followRemoval(t, r.start, r.end)
   }
+}
+
+/** Slowest and fastest playback speed the editor offers. */
+export const SPEED_MIN = 0.5
+export const SPEED_MAX = 2
+
+/**
+ * Play a media clip faster or slower. It keeps the same footage, so its length changes; later clips
+ * on its track move to close or open the gap. When the clip is on the main track, the other tracks
+ * follow (see `followRetime`), so a cutaway over a moment stays over that moment. Keyframes and
+ * effects stretch with the footage.
+ */
+function changeSpeed(p: P, track: Draft<Track>, c: Draft<MediaClip>, speed: number): void {
+  if (speed < SPEED_MIN - EPS || speed > SPEED_MAX + EPS)
+    throw new EditError(`speed must be between ${SPEED_MIN}x and ${SPEED_MAX}x`)
+  const factor = c.speed / speed
+  if (Math.abs(factor - 1) < EPS) return
+  const oldEnd = clipEnd(c)
+  const oldDuration = c.duration
+  c.speed = speed
+  c.duration = oldDuration * factor
+  writeKeyframes(c, scaleKeyframes(c.keyframes, factor))
+  c.effects = c.effects.map((e) => ({ ...e, offset: e.offset * factor, duration: e.duration * factor }))
+  c.fadeIn = Math.min(c.fadeIn, c.duration)
+  c.fadeOut = Math.min(c.fadeOut, c.duration)
+  const delta = c.duration - oldDuration
+  for (const other of track.clips) if (other !== c && other.start >= oldEnd - EPS) other.start += delta
+  sortClips(track)
+  if (!track.main) return
+  const media = new Map(p.media.map((m) => [m.id, m as MediaAsset]))
+  for (const t of p.tracks) if (t !== track) followRetime(t, c.start, oldEnd, factor, media)
 }
 
 function dropDanglingTransitions(p: P): void {
