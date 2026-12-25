@@ -1,0 +1,10 @@
+node_modules
+out
+dist
+release
+test-results
+playwright-report
+fixtures/generated
+*.log
+.DS_Store
+.env
