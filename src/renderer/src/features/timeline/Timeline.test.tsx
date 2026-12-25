@@ -152,4 +152,31 @@ describe('<Timeline>', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ripple delete (Shift+Delete)' }))
     expect(mainClips().map((c) => `${c.id}@${c.start}`)).toEqual(['b@5'])
   })
+
+  it('mutes and hides tracks through setTrackProps, one undo step each', () => {
+    render(<Timeline />)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Mute track' })[0]!)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Hide track' })[0]!)
+    expect(useEditor.getState().project.tracks[0]).toMatchObject({ muted: true, hidden: true })
+    useEditor.getState().undo()
+    expect(useEditor.getState().project.tracks[0]).toMatchObject({ muted: true, hidden: false })
+  })
+
+  it('renames a track on double-click (Enter saves, Esc cancels)', () => {
+    render(<Timeline />)
+    fireEvent.doubleClick(screen.getByText('Cutaways'))
+    const input = screen.getByRole('textbox', { name: 'Track name' })
+    fireEvent.change(input, { target: { value: '  Memes ' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.blur(input)
+    expect(useEditor.getState().project.tracks[1]!.name).toBe('Memes')
+    fireEvent.doubleClick(screen.getByText('Memes'))
+    const again = screen.getByRole('textbox', { name: 'Track name' })
+    fireEvent.change(again, { target: { value: 'Nope' } })
+    fireEvent.keyDown(again, { key: 'Escape' })
+    fireEvent.blur(again)
+    expect(useEditor.getState().project.tracks[1]!.name).toBe('Memes')
+    // Typing in the name box never triggers timeline shortcuts.
+    expect(mainClips()).toHaveLength(2)
+  })
 })
