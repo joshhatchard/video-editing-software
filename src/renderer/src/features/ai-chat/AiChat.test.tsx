@@ -130,21 +130,19 @@ describe('Suggested cuts tab', () => {
     useEditor.getState().load(p, null)
     // Put footage on the timeline through the engine so the tab has something to analyse.
     useEditor.getState().replace({ ...p, media: [fakeAsset('med_f', 10)] }, 'import')
-    useEditor
-      .getState()
-      .apply(
-        [
-          {
-            op: 'insertMedia',
-            mediaId: 'med_f',
-            start: 0,
-            sourceIn: 0,
-            placement: 'main',
-            muteOriginal: false,
-          },
-        ],
-        'place',
-      )
+    useEditor.getState().apply(
+      [
+        {
+          op: 'insertMedia',
+          mediaId: 'med_f',
+          start: 0,
+          sourceIn: 0,
+          placement: 'main',
+          muteOriginal: false,
+        },
+      ],
+      'place',
+    )
     api.analysis.run.mockImplementation(async (a: { id: string }) => ({
       mediaId: a.id,
       silences: [],
