@@ -1,6 +1,6 @@
 import type { TextAnimation, TextStyle } from '@shared/schema'
 import type { DrawContext, TextRenderer } from './types'
-import { clamp, easeOutBack, easeOutCubic, easeOutQuad, lerp } from './math'
+import { clamp, easeOutBack, easeOutBounce, easeOutCubic, easeOutQuad, lerp } from './math'
 
 // ---------------------------------------------------------------------------
 // Layout
@@ -106,6 +106,11 @@ export interface DrawTextOptions {
   scaleFor?: (index: number) => number
   /** Typewriter: draw only this many characters (spaces between words don't count). */
   visibleChars?: number
+  /**
+   * Karaoke fill: each word is drawn at `baseAlpha`, then the first `progressFor(index)` (0..1) of it is drawn
+   * again in `color` at full opacity, sweeping left to right.
+   */
+  fill?: { progressFor: (index: number) => number; color: string; baseAlpha: number }
 }
 
 function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
@@ -172,6 +177,9 @@ export function drawTextLayout(
         ctx.shadowOffsetX = 0
         ctx.shadowOffsetY = on ? fontPx * 0.04 : 0
       }
+      const progress = opts.fill ? clamp(opts.fill.progressFor(w.index)) : 0
+      const base = opts.fill && progress >= 1 ? opts.fill.color : (opts.colorFor?.(w.index) ?? style.color)
+      if (opts.fill && progress < 1) ctx.globalAlpha *= opts.fill.baseAlpha
       if (stroke) {
         setShadow(shadow)
         ctx.lineJoin = 'round'
@@ -180,8 +188,17 @@ export function drawTextLayout(
         ctx.strokeText(text, w.x, line.y)
         setShadow(false)
       } else setShadow(shadow)
-      ctx.fillStyle = opts.colorFor?.(w.index) ?? style.color
+      ctx.fillStyle = base
       ctx.fillText(text, w.x, line.y)
+      if (opts.fill && progress > 0 && progress < 1) {
+        ctx.globalAlpha /= opts.fill.baseAlpha || 1
+        setShadow(false)
+        ctx.beginPath()
+        ctx.rect(w.x, line.y - lineHeightPx, w.width * progress, lineHeightPx * 2)
+        ctx.clip()
+        ctx.fillStyle = opts.fill.color
+        ctx.fillText(text, w.x, line.y)
+      }
       ctx.restore()
     }
   }
@@ -199,6 +216,10 @@ export interface TextAnimState {
   dy: number
   /** Characters to show (typewriter), or Infinity for all. */
   chars: number
+  /** Extra rotation in radians (emojiPop tilt). */
+  rotate: number
+  /** Karaoke sweep progress 0..1 across the text, or null when not karaoke. */
+  fill: number | null
 }
 
 /** Length of an in/out animation for a clip of `duration` seconds. */
@@ -217,7 +238,14 @@ export function textAnimState(
   duration: number,
   totalChars: number,
 ): TextAnimState {
-  const s: TextAnimState = { alpha: 1, scale: 1, dy: 0, chars: Number.POSITIVE_INFINITY }
+  const s: TextAnimState = {
+    alpha: 1,
+    scale: 1,
+    dy: 0,
+    chars: Number.POSITIVE_INFINITY,
+    rotate: 0,
+    fill: null,
+  }
   const d = animDuration(duration)
   const apply = (anim: TextAnimation, t: number, out: boolean) => {
     switch (anim) {
@@ -233,6 +261,25 @@ export function textAnimState(
       case 'slideUp':
         s.dy += (out ? -1 : 1) * (1 - easeOutCubic(t)) * 0.04
         s.alpha *= easeOutQuad(t)
+        return
+      case 'bounce':
+        if (out) {
+          s.dy -= (1 - easeOutCubic(t)) * 0.05
+          s.alpha *= t
+        } else {
+          s.dy -= (1 - easeOutBounce(t)) * 0.08
+          s.alpha *= clamp(t * 4)
+        }
+        return
+      case 'karaoke':
+        // The sweep runs across most of the clip; going out it just fades.
+        if (out) s.alpha *= easeOutQuad(t)
+        else s.fill = clamp(localTime / Math.max(duration * 0.85, 1e-3))
+        return
+      case 'emojiPop':
+        s.scale *= out ? lerp(0.2, 1, easeOutCubic(t)) : lerp(0.2, 1, easeOutBack(t, 3.2))
+        s.rotate += (out ? 1 - t : -(1 - easeOutCubic(t))) * 0.35
+        s.alpha *= clamp(t * 4)
         return
       case 'typewriter': {
         const td = typewriterDuration(duration, totalChars)
@@ -254,7 +301,35 @@ export const renderText: TextRenderer = (dc, clip, localTime) => {
   if (!totalChars) return
   const anim = textAnimState(clip.animationIn, clip.animationOut, localTime, clip.duration, totalChars)
   if (anim.alpha <= 0 || anim.chars <= 0) return
-  drawTextBlock(dc, paragraphs, clip.style, clip.transform, anim)
+  drawTextBlock(
+    dc,
+    paragraphs,
+    clip.style,
+    clip.transform,
+    anim,
+    karaokeSweep(paragraphs, anim.fill, clip.style.color),
+  )
+}
+
+/** Karaoke on a text clip: the text sits at 35% opacity and fills to full, character by character. */
+function karaokeSweep(paragraphs: string[][], fill: number | null, color: string): DrawTextOptions {
+  if (fill === null) return {}
+  const words = paragraphs.flat()
+  const total = words.reduce((n, w) => n + w.length, 0)
+  const before: number[] = []
+  let acc = 0
+  for (const w of words) {
+    before.push(acc)
+    acc += w.length
+  }
+  const done = fill * total
+  return {
+    fill: {
+      color,
+      baseAlpha: 0.35,
+      progressFor: (i) => clamp((done - (before[i] ?? 0)) / Math.max(words[i]?.length ?? 1, 1)),
+    },
+  }
 }
 
 /** Lay out and draw a text block at a transform with an animation state applied. Shared by text clips and captions. */
@@ -271,7 +346,8 @@ export function drawTextBlock(
   ctx.save()
   ctx.globalAlpha *= tf.opacity * clamp(anim.alpha)
   ctx.translate(tf.x * width, (tf.y + anim.dy) * height)
-  if (tf.rotation) ctx.rotate((tf.rotation * Math.PI) / 180)
+  const rot = (tf.rotation * Math.PI) / 180 + anim.rotate
+  if (rot) ctx.rotate(rot)
   const k = tf.scale * anim.scale
   if (k !== 1) ctx.scale(k, k)
   drawTextLayout(ctx, layout, style, height, { ...opts, visibleChars: anim.chars })
