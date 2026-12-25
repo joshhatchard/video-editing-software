@@ -12,6 +12,7 @@ import {
   type TextClip,
   type Track,
 } from '../schema'
+import { refreshCaptionCues, setCaptions } from './captions'
 import { EditError } from './errors'
 import { newId } from './ids'
 import { setKeyframes, scaleKeyframes, shiftKeyframes, sliceKeyframes, writeKeyframes } from './keyframes'
@@ -30,8 +31,6 @@ import {
   sourceToTimeline,
 } from './timeline'
 import { cutTrackRange, followRemoval, followRetime, splitAt } from './trackOps'
-
-import { NotImplementedError } from './errors'
 
 export { EditError, NotImplementedError } from './errors'
 
@@ -73,6 +72,8 @@ export function applyEditList(
   if (changed)
     next = produce(next, (draft) => {
       dropDanglingTransitions(draft)
+      // Captions follow the edit: cut words vanish, kept words move with their footage.
+      refreshCaptionCues(draft)
       draft.updatedAt = now
     })
   return { project: next, results, changed }
@@ -246,9 +247,8 @@ function applyOp(p: P, op: EditOp): void {
       throw new EditError(
         "the voiceover hasn't been generated yet: turn it into speech and use resolveVoiceover before applying",
       )
-    // Owned by the engine workstream (WS1); see docs/WORKSTREAMS.md.
     case 'setCaptions':
-      throw new NotImplementedError(op.op)
+      return setCaptions(p, op)
     default: {
       const never: never = op
       throw new EditError(`unknown op ${(never as { op: string }).op}`)
