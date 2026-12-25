@@ -8,7 +8,14 @@ import { useEditor, type EditorState } from '../../store/editor'
 const api = vi.hoisted(() => ({
   app: { openFiles: vi.fn() },
   media: { import: vi.fn(), url: vi.fn(async (p: string) => `media://${p}`) },
-  library: { list: vi.fn(), add: vi.fn(), update: vi.fn(), remove: vi.fn(), toAsset: vi.fn() },
+  library: {
+    list: vi.fn(),
+    add: vi.fn(),
+    update: vi.fn(),
+    remove: vi.fn(),
+    toAsset: vi.fn(),
+    autoTag: vi.fn(),
+  },
   tts: { voices: vi.fn(async (): Promise<TtsVoice[]> => []), speak: vi.fn() },
 }))
 vi.mock('../../lib/api', () => ({ api }))
@@ -268,6 +275,33 @@ describe('Audio tab', () => {
     )
     expect(a.name.length).toBeLessThanOrEqual(40)
     expect(a).toMatchObject({ kind: 'audio', role: 'voiceover', hasAudio: true })
+  })
+})
+
+describe('AI tagging', () => {
+  const bare = libItem({ id: 'lib_bare', name: 'guy staring' })
+  const done = libItem({ id: 'lib_done', name: 'cat', tags: ['shock'], description: 'cat looks shocked' })
+
+  it('tags all untagged clips in one go', async () => {
+    api.library.list.mockResolvedValue([bare, done])
+    api.library.autoTag = vi.fn(async () => [
+      { ...bare, tags: ['awkward', 'stare'], description: 'Guy stares.' },
+    ])
+    render(<MediaBin />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Memes' }))
+    fireEvent.click(await screen.findByRole('button', { name: /Tag 1 untagged with AI/ }))
+    await screen.findByText(/#awkward #stare/)
+    expect(api.library.autoTag).toHaveBeenCalledWith(['lib_bare'])
+    expect(screen.queryByRole('button', { name: /untagged with AI/ })).toBeNull()
+  })
+
+  it('tags one clip and says when it could not', async () => {
+    api.library.list.mockResolvedValue([done])
+    api.library.autoTag.mockResolvedValue([])
+    render(<MediaBin />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Memes' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Tag cat with AI' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Couldn't tag/)
   })
 })
 

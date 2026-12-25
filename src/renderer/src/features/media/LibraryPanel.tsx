@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Pencil, Plus, Search, Trash2, X } from 'lucide-react'
+import { Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react'
 import type { LibraryItem, MediaRole } from '@shared/schema'
 import { Button } from '../../components/ui/button'
 import { api } from '../../lib/api'
@@ -29,6 +29,7 @@ export function LibraryPanel() {
   const [editing, setEditing] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [tagging, setTagging] = useState<string[]>([])
 
   const reload = useCallback(async () => {
     try {
@@ -53,6 +54,7 @@ export function LibraryPanel() {
   const clips = useMemo(() => all.filter((i) => i.role !== 'music'), [all])
   const shown = useMemo(() => filterItems(clips, text, tag), [clips, text, tag])
   const tags = useMemo(() => tagCounts(clips).slice(0, 12), [clips])
+  const untagged = useMemo(() => clips.filter(needsTags), [clips])
 
   const addClips = async () => {
     setError(null)
@@ -104,6 +106,28 @@ export function LibraryPanel() {
     }
   }
 
+  /** Ask the AI to tag clips. Results merge in as they come back; the user's own words are kept. */
+  const autoTag = async (ids: string[]) => {
+    if (!ids.length) return
+    setError(null)
+    setTagging(ids)
+    try {
+      const updated = await api.library.autoTag(ids)
+      const byId = new Map(updated.map((i) => [i.id, i]))
+      setAll((items) => items.map((i) => byId.get(i.id) ?? i))
+      if (updated.length < ids.length)
+        setError(
+          updated.length === 0
+            ? "Couldn't tag those clips. Check the AI settings and try again."
+            : `Tagged ${updated.length} of ${ids.length} clips.`,
+        )
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setTagging([])
+    }
+  }
+
   const remove = async (item: LibraryItem) => {
     try {
       await api.library.remove(item.id)
@@ -131,6 +155,20 @@ export function LibraryPanel() {
           Add
         </Button>
       </div>
+      {untagged.length > 0 && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="mt-2"
+          disabled={tagging.length > 0}
+          onClick={() => void autoTag(untagged.map((i) => i.id))}
+        >
+          <Sparkles size={14} />
+          {tagging.length > 1
+            ? `Tagging ${tagging.length} clips…`
+            : `Tag ${untagged.length} untagged with AI`}
+        </Button>
+      )}
       {tags.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1" aria-label="Filter by tag">
           {tags.map((t) => (
@@ -206,6 +244,15 @@ export function LibraryPanel() {
                     onClick={() => void use(item)}
                   >
                     <Plus size={14} />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Tag ${item.name} with AI`}
+                    disabled={tagging.includes(item.id)}
+                    onClick={() => void autoTag([item.id])}
+                  >
+                    <Sparkles size={14} className={cn(tagging.includes(item.id) && 'animate-pulse')} />
                   </Button>
                   <Button
                     variant="ghost"
@@ -308,3 +355,6 @@ function LibraryItemEditor({
     </li>
   )
 }
+
+/** A clip the AI can't pick well yet: no tags or no description. */
+export const needsTags = (item: LibraryItem): boolean => item.tags.length === 0 || !item.description.trim()
