@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/button'
 import { api } from '../../lib/api'
 import { cn } from '../../lib/utils'
 import { useEditor } from '../../store/editor'
+import { setMediaDrag } from './dnd'
 import { errorText, placeAtPlayhead } from './hooks'
 import { addAssets, filtersFor, formatDuration, parseTags, tagCounts } from './mediaLogic'
 import { Thumb } from './Thumb'
@@ -169,7 +170,18 @@ export function LibraryPanel() {
                   onCancel={() => setEditing(null)}
                 />
               ) : (
-                <li key={item.id} className="group flex items-start gap-2 rounded p-1 hover:bg-panel-2">
+                <li
+                  key={item.id}
+                  draggable
+                  onDragStart={(e) =>
+                    setMediaDrag(e.dataTransfer, {
+                      source: 'library',
+                      libraryItemId: item.id,
+                      name: item.name,
+                    })
+                  }
+                  className="group flex cursor-grab items-start gap-2 rounded p-1 hover:bg-panel-2"
+                >
                   <Thumb path={item.thumbnailPath} kind={item.kind} />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm" title={item.path}>

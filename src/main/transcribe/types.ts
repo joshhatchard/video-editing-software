@@ -6,6 +6,8 @@ import type { Transcript, TranscribeProgress } from '@shared/schema'
  */
 export interface Transcriber {
   readonly id: string
+  /** Extra cache key part (e.g. the model a language maps to), so changing models doesn't reuse old transcripts. */
+  cacheTag?(language?: string): string
   transcribe(
     audioWavPath: string,
     mediaId: string,

@@ -83,6 +83,42 @@ export type Transition = z.infer<typeof Transition>
 // Clips
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Keyframes (animated transform: zoom/pan punch-ins, slides, fades)
+// ---------------------------------------------------------------------------
+
+/** How a value moves from one keyframe to the next. `hold` jumps at the next keyframe. */
+export const Easing = z.enum(['linear', 'easeIn', 'easeOut', 'easeInOut', 'hold'])
+export type Easing = z.infer<typeof Easing>
+
+/** Transform fields that can be animated. Same units as `Transform` (x/y are frame fractions, rotation in degrees). */
+export const KeyframeProperty = z.enum(['x', 'y', 'scale', 'rotation', 'opacity'])
+export type KeyframeProperty = z.infer<typeof KeyframeProperty>
+
+export const Keyframe = z.object({
+  /** Seconds from the clip's start on the timeline (0 = first frame of the clip). */
+  t: Seconds,
+  value: z.number(),
+  /** Shapes the move from this keyframe to the next one. */
+  easing: Easing.default('easeInOut'),
+})
+export type Keyframe = z.infer<typeof Keyframe>
+
+/**
+ * Per-property keyframe lists, sorted by `t`. A property with keyframes overrides the same field
+ * of the clip's `transform` (before the first keyframe it holds the first value, after the last it
+ * holds the last); properties without keyframes stay at `transform`. Evaluate with the engine's
+ * `transformAt(clip, time)`.
+ */
+export const Keyframes = z.object({
+  x: z.array(Keyframe).optional(),
+  y: z.array(Keyframe).optional(),
+  scale: z.array(Keyframe).optional(),
+  rotation: z.array(Keyframe).optional(),
+  opacity: z.array(Keyframe).optional(),
+})
+export type Keyframes = z.infer<typeof Keyframes>
+
 const ClipBase = z.object({
   id: Id,
   /** Timeline time where the clip starts. */
@@ -91,6 +127,8 @@ const ClipBase = z.object({
   duration: z.number().positive(),
   /** Free label; the AI uses it to explain itself ("best take", "meme: shocked cat"). */
   label: z.string().optional(),
+  /** Animated transform. Optional so existing projects and clip builders stay valid. */
+  keyframes: Keyframes.optional(),
 })
 
 /** Video, audio or still image from a MediaAsset. */
