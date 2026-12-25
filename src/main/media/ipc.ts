@@ -1,15 +1,25 @@
 import { handle } from '../ipc'
+import { cacheDir, ffmpegPath, ffprobePath } from '../paths'
 import { mediaUrl } from '../protocol'
-import { notImplemented } from '../notImplemented'
+import { createMediaImporter, type MediaImporter } from './importer'
 
-/**
- * WS4 media pipeline.
- * TODO: probe with ffprobe (probe.ts), thumbnails + waveform peaks with ffmpeg into cacheDir('media', id).
- */
+let importer: MediaImporter | null = null
+
+/** One importer per app run: it dedupes work on the same file and limits simultaneous encodes. */
+export function getMediaImporter(): MediaImporter {
+  importer ??= createMediaImporter({
+    ffmpeg: ffmpegPath(),
+    ffprobe: ffprobePath(),
+    cacheRoot: cacheDir('media'),
+  })
+  return importer
+}
+
+/** WS4 media pipeline: probe, 720p proxy when needed, thumbnail, waveform peaks, all cached per file version. */
 export function registerMediaIpc(): void {
   handle('media', {
-    import: async () => notImplemented('Importing media', 'WS4'),
+    import: (paths, role) => getMediaImporter().importFiles(paths, role),
     url: async (path) => mediaUrl(path),
-    waveform: async () => notImplemented('Waveforms', 'WS4'),
+    waveform: (asset) => getMediaImporter().waveform(asset),
   })
 }

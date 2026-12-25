@@ -1,10 +1,18 @@
 import { handle } from '../ipc'
-import { notImplemented } from '../notImplemented'
+import { cacheDir, ffmpegPath } from '../paths'
+import { createTtsService, type TtsService } from './service'
 
-/** WS4 media pipeline. Pick the engine by process.platform. */
+let service: TtsService | null = null
+
+export function getTtsService(): TtsService {
+  service ??= createTtsService({ platform: process.platform, ffmpeg: ffmpegPath(), outDir: cacheDir('tts') })
+  return service
+}
+
+/** WS4: free built-in voices. macOS `say`, Windows SAPI, espeak-ng on Linux (dev/CI). Output: 48 kHz mono WAV. */
 export function registerTtsIpc(): void {
   handle('tts', {
-    voices: async () => [],
-    speak: async () => notImplemented('Voiceover', 'WS4'),
+    voices: () => getTtsService().voices(),
+    speak: (request) => getTtsService().speak(request),
   })
 }
