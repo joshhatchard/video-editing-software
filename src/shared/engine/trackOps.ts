@@ -2,6 +2,7 @@ import { current, isDraft, type Draft } from 'immer'
 import type { Clip, MediaAsset, Track } from '../schema'
 import { EditError } from './errors'
 import { newId } from './ids'
+import { sliceKeyframes, writeKeyframes } from './keyframes'
 import { EPS, clipEnd, shiftAfter, sortClips, sourceOut } from './timeline'
 
 type T = Draft<Track>
@@ -24,6 +25,8 @@ export function splitAt(track: T, clip: Draft<Clip>, at: number): Draft<Clip> {
     right.fadeIn = 0
     clip.fadeOut = 0
   }
+  writeKeyframes(right, sliceKeyframes(clip.keyframes, leftDur, clip.duration))
+  writeKeyframes(clip, sliceKeyframes(clip.keyframes, 0, leftDur))
   clip.duration = leftDur
   track.clips.push(right)
   sortClips(track)
@@ -42,6 +45,7 @@ export function cutTrackRange(track: T, start: number, end: number, ripple: bool
     } else if (c.start >= start - EPS && cEnd <= end + EPS) {
       track.clips.splice(track.clips.indexOf(c), 1)
     } else if (c.start < start - EPS) {
+      writeKeyframes(c, sliceKeyframes(c.keyframes, 0, start - c.start))
       c.duration = start - c.start
     } else {
       trimLeft(c, end - c.start)
@@ -52,6 +56,7 @@ export function cutTrackRange(track: T, start: number, end: number, ripple: bool
 }
 
 export function trimLeft(c: Draft<Clip>, amount: number): void {
+  writeKeyframes(c, sliceKeyframes(c.keyframes, amount, c.duration))
   c.start += amount
   c.duration -= amount
   if (c.type === 'media') {
@@ -64,6 +69,7 @@ export function trimLeft(c: Draft<Clip>, amount: number): void {
 
 /** Shorten a clip from its end, dropping effects that no longer fit and capping the fade-out. */
 function setDuration(c: Draft<Clip>, duration: number): void {
+  if (duration < c.duration) writeKeyframes(c, sliceKeyframes(c.keyframes, 0, duration))
   c.duration = duration
   if (c.type !== 'media') return
   c.effects = c.effects
@@ -124,6 +130,39 @@ export function followInsert(
         asset && (asset.kind === 'image' || sourceOut(c) + length * c.speed <= asset.duration + EPS)
       if (fits) c.duration += length
     }
+  }
+  sortClips(track)
+}
+
+/**
+ * Follow a speed change of the main-track clip that spanned [start, oldEnd) and now ends at
+ * `start + (oldEnd - start) * factor`. Clip edges inside that span scale with the footage, edges
+ * after it move by the change in length, so clips stay in order and never overlap. Media clips keep
+ * their own playback speed: one that would need more of its file than exists ends early instead.
+ */
+export function followRetime(
+  track: T,
+  start: number,
+  oldEnd: number,
+  factor: number,
+  media: ReadonlyMap<string, MediaAsset>,
+): void {
+  if (track.locked) return
+  const delta = (oldEnd - start) * (factor - 1)
+  const map = (t: number) => (t <= start ? t : t >= oldEnd ? t + delta : start + (t - start) * factor)
+  for (const c of [...track.clips]) {
+    const s = map(c.start)
+    let e = map(clipEnd(c))
+    if (c.type === 'media') {
+      const asset = media.get(c.mediaId)
+      if (asset && asset.kind !== 'image') e = Math.min(e, s + (asset.duration - c.sourceIn) / c.speed)
+    }
+    if (e - s <= EPS) {
+      track.clips.splice(track.clips.indexOf(c), 1)
+      continue
+    }
+    c.start = s
+    if (Math.abs(e - s - c.duration) > EPS) setDuration(c, e - s)
   }
   sortClips(track)
 }

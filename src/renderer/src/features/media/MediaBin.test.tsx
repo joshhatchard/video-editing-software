@@ -304,3 +304,34 @@ describe('AI tagging', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/Couldn't tag/)
   })
 })
+
+describe('dragging from the bin', () => {
+  it('puts a project file on the drag', () => {
+    render(<MediaBin />)
+    const row = screen.getByText('med_a.mp4').closest('li')!
+    const data = new Map<string, string>()
+    fireEvent.dragStart(row, {
+      dataTransfer: { setData: (t: string, v: string) => data.set(t, v), effectAllowed: 'none', types: [] },
+    })
+    expect(JSON.parse(data.get('application/x-cutroom-media')!)).toEqual({
+      source: 'project',
+      mediaId: 'med_a',
+      name: 'med_a.mp4',
+    })
+  })
+
+  it('puts a library clip on the drag', async () => {
+    api.library.list.mockResolvedValue([libItem({ id: 'lib_cat', name: 'shocked cat' })])
+    render(<MediaBin />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Memes' }))
+    const row = (await screen.findByText('shocked cat')).closest('li')!
+    const data = new Map<string, string>()
+    fireEvent.dragStart(row, {
+      dataTransfer: { setData: (t: string, v: string) => data.set(t, v), effectAllowed: 'none', types: [] },
+    })
+    expect(JSON.parse(data.get('application/x-cutroom-media')!)).toMatchObject({
+      source: 'library',
+      libraryItemId: 'lib_cat',
+    })
+  })
+})

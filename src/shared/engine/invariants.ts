@@ -20,6 +20,11 @@ export function projectProblems(p: Project): string[] {
       clipTrack.set(c.id, t.id)
       clipById.set(c.id, c)
       if (c.start < -EPS) problems.push(`clip ${c.id} starts before 0`)
+      for (const [prop, keys] of Object.entries(c.keyframes ?? {}))
+        keys?.forEach((k, i) => {
+          if (k.t > c.duration + 1e-3) problems.push(`clip ${c.id} has a ${prop} keyframe past its end`)
+          if (i > 0 && k.t < keys[i - 1]!.t) problems.push(`clip ${c.id} ${prop} keyframes are out of order`)
+        })
       if (c.type !== 'media') continue
       const asset = media.get(c.mediaId)
       if (!asset) {

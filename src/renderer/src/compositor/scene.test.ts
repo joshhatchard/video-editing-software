@@ -92,8 +92,8 @@ describe('frameRequests', () => {
     p.tracks[1]!.clips.push(fakeMediaClip({ id: 'x', start: 0, duration: 10, mediaId: 'med_song' }))
     const reqs = frameRequests(p, 5)
     expect(reqs).toEqual([
-      { mediaId: 'med_a', sourceTime: 5 },
-      { mediaId: 'med_a', sourceTime: 20 },
+      { mediaId: 'med_a', sourceTime: 5, rate: 1 },
+      { mediaId: 'med_a', sourceTime: 20, rate: 1 },
     ])
   })
 })

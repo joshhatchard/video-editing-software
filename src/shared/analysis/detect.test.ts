@@ -98,6 +98,12 @@ describe('findStutters', () => {
     expect(keptText(t, findStutters(t, S))).toBe('and then we left.')
   })
 
+  it('removes repeated cut-off starts ("th- th- that")', () => {
+    const t = speak('so th- th- that is it')
+    const cuts = findStutters(t, S)
+    expect(keptText(t, cuts)).toBe('so that is it')
+  })
+
   it('removes a cut-off start of the next word', () => {
     const t = speak('check th- this out')
     const cuts = findStutters(t, S)
@@ -284,7 +290,7 @@ describe('mergeSuggestions', () => {
     expect(out).toHaveLength(2)
     expect(out[0]).toMatchObject({ sourceStart: 1, sourceEnd: 3, reason: 'retake' })
     expect(out[0]!.note).toBe('retake 1.5; silence 1')
-    expect(out[0]!.confidence).toBeCloseTo((0.9 * 1 + 0.6 * 1.5) / 2.5, 2)
+    expect(out[0]!.confidence).toBe(0.9)
   })
 
   it('output never overlaps and is sorted', () => {

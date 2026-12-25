@@ -94,17 +94,24 @@ export function assetMap(project: Project): Map<string, MediaAsset> {
   return new Map(project.media.map((m) => [m.id, m]))
 }
 
+export interface FrameRequest {
+  mediaId: string
+  sourceTime: number
+  /** Source seconds per timeline second (the clip's speed); preview plays the element at this rate. */
+  rate: number
+}
+
 /**
  * The frames `drawFrame` will ask for at `time`. Export awaits `frames.prepare(frameRequests(p, t))` before each
  * frame; preview uses it to seek/prefetch. Audio-only assets are skipped.
  */
-export function frameRequests(project: Project, time: number): { mediaId: string; sourceTime: number }[] {
+export function frameRequests(project: Project, time: number): FrameRequest[] {
   const assets = assetMap(project)
-  const out: { mediaId: string; sourceTime: number }[] = []
+  const out: FrameRequest[] = []
   const add = (clip: MediaClip) => {
     const asset = assets.get(clip.mediaId)
     if (!asset || asset.kind === 'audio') return
-    out.push({ mediaId: clip.mediaId, sourceTime: mediaSourceTime(clip, time, asset) })
+    out.push({ mediaId: clip.mediaId, sourceTime: mediaSourceTime(clip, time, asset), rate: clip.speed })
   }
   for (const layer of resolveLayers(project, time)) {
     if (layer.kind === 'media') add(layer.clip)
