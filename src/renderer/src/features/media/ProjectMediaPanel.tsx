@@ -4,6 +4,7 @@ import type { MediaAsset, MediaRole } from '@shared/schema'
 import { Button } from '../../components/ui/button'
 import { cn } from '../../lib/utils'
 import { useEditor } from '../../store/editor'
+import { hasMediaDrag, setMediaDrag } from './dnd'
 import { placeAtPlayhead, useImportMedia } from './hooks'
 import {
   droppedPaths,
@@ -33,6 +34,7 @@ export function ProjectMediaPanel() {
   const onDrop = async (e: DragEvent) => {
     e.preventDefault()
     setOver(false)
+    if (hasMediaDrag(e.dataTransfer)) return // a bin item dropped back on the bin
     const paths = droppedPaths(Array.from(e.dataTransfer.files))
     if (!paths.length) {
       setError('Use the buttons above to import (dropping files here needs a newer app build).')
@@ -55,6 +57,7 @@ export function ProjectMediaPanel() {
     <div
       className={cn('flex min-h-0 flex-1 flex-col', over && 'bg-accent/10')}
       onDragOver={(e) => {
+        if (!Array.from(e.dataTransfer.types).includes('Files')) return
         e.preventDefault()
         setOver(true)
       }}
@@ -93,7 +96,15 @@ export function ProjectMediaPanel() {
               </h3>
               <ul className="space-y-1">
                 {g.items.map((m) => (
-                  <li key={m.id} className="group flex items-center gap-2 rounded p-1 hover:bg-panel-2">
+                  <li
+                    key={m.id}
+                    draggable
+                    onDragStart={(e) =>
+                      setMediaDrag(e.dataTransfer, { source: 'project', mediaId: m.id, name: m.name })
+                    }
+                    title="Drag onto the timeline, or press + to add at the playhead"
+                    className="group flex cursor-grab items-center gap-2 rounded p-1 hover:bg-panel-2"
+                  >
                     <Thumb path={m.thumbnailPath} kind={m.kind} />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm" title={m.path}>
