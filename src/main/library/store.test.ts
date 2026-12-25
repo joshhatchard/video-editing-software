@@ -11,6 +11,7 @@ let clips: string
 let dataDir: string
 
 const probeFor = (path: string): LibraryProbe => {
+  if (path.endsWith('song.mp3')) return { kind: 'audio', duration: 95, hasAudio: true }
   if (path.endsWith('.mp3')) return { kind: 'audio', duration: 1.5, hasAudio: true }
   if (path.endsWith('.png')) return { kind: 'image', duration: 0, width: 100, height: 100, hasAudio: false }
   if (path.includes('broken')) throw new Error('not media')
@@ -200,5 +201,24 @@ describe('LibraryStore', () => {
   it('works without a thumbnail maker', async () => {
     const [cat] = await makeStore({ makeThumbnail: undefined }).add([join(clips, 'shocked_cat.mp4')])
     expect(cat!.thumbnailPath).toBeUndefined()
+  })
+})
+
+describe('music', () => {
+  it('treats long audio as music and tags its tempo and energy', async () => {
+    await writeFile(join(clips, 'song.mp3'), 'x')
+    const analyzeAudio = vi.fn(async () => ({ bpm: 124, rmsDb: -12 }))
+    const store = makeStore({ analyzeAudio })
+    const [song] = await store.add([join(clips, 'song.mp3')], { tags: ['Hype'] })
+    expect(song).toMatchObject({ role: 'music', tags: ['hype', '124 bpm', 'upbeat', 'energetic'] })
+    const [boom] = await store.add([join(clips, 'vine-boom.mp3')])
+    expect(boom!.role).toBe('sfx')
+    expect(analyzeAudio).toHaveBeenCalledTimes(1) // sound effects aren't analysed
+  })
+  it('still imports when analysis fails', async () => {
+    await writeFile(join(clips, 'song.mp3'), 'x')
+    const store = makeStore({ analyzeAudio: async () => Promise.reject(new Error('decode failed')) })
+    const [song] = await store.add([join(clips, 'song.mp3')])
+    expect(song).toMatchObject({ role: 'music', tags: [] })
   })
 })

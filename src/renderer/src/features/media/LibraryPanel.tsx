@@ -49,8 +49,10 @@ export function LibraryPanel() {
   }, [])
 
   // Filter locally so typing is instant; the main process uses the same rules for the AI.
-  const shown = useMemo(() => filterItems(all, text, tag), [all, text, tag])
-  const tags = useMemo(() => tagCounts(all).slice(0, 12), [all])
+  // Music has its own list in the Audio tab.
+  const clips = useMemo(() => all.filter((i) => i.role !== 'music'), [all])
+  const shown = useMemo(() => filterItems(clips, text, tag), [clips, text, tag])
+  const tags = useMemo(() => tagCounts(clips).slice(0, 12), [clips])
 
   const addClips = async () => {
     setError(null)
@@ -153,7 +155,7 @@ export function LibraryPanel() {
         </p>
       )}
       <div className="mt-2 min-h-0 flex-1 overflow-y-auto">
-        {all.length === 0 ? (
+        {clips.length === 0 ? (
           <p className="mt-6 text-center text-sm text-muted">
             Add reaction clips from your computer. Tag them and the AI can drop them in after a punchline.
           </p>

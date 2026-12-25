@@ -4,6 +4,7 @@ import { basename, extname, join, resolve } from 'node:path'
 import { z } from 'zod'
 import { newId } from '@shared/engine'
 import { LibraryItem, type LibraryQuery, type MediaAsset, type MediaRole } from '@shared/schema'
+import { featureTags, type AudioFeatures } from './audioFeatures'
 import type { LibraryProbe, ProbeFn, ThumbnailFn } from './probe'
 import { normalizeTags, searchLibrary } from './search'
 
@@ -29,6 +30,8 @@ export interface LibraryStoreOptions {
   dir: string
   probe: ProbeFn
   makeThumbnail?: ThumbnailFn
+  /** Measures tempo and loudness of music files so they get "120 bpm", "upbeat", "calm" tags. Optional. */
+  analyzeAudio?: (path: string) => Promise<AudioFeatures>
   now?: () => string
 }
 
@@ -42,7 +45,9 @@ export const displayName = (path: string): string =>
     .replace(/\s+/g, ' ')
     .trim() || basename(path)
 
-const defaultRole = (probe: LibraryProbe): MediaRole => (probe.kind === 'audio' ? 'sfx' : 'meme')
+/** Short audio is a sound effect, longer audio is music, anything with a picture is a meme clip. */
+const defaultRole = (probe: LibraryProbe): MediaRole =>
+  probe.kind === 'audio' ? (probe.duration >= 20 ? 'music' : 'sfx') : 'meme'
 
 /**
  * The user's own clip library. Files stay where they are (never copied, never downloaded); the index is
@@ -131,14 +136,16 @@ export class LibraryStore {
           continue // not a readable media file
         }
         const id = newId('lib')
+        const role = meta.role ?? defaultRole(probe)
+        const auto = probe.kind === 'audio' && role === 'music' ? await this.audioTags(path) : []
         const item: LibraryItem = {
           id,
           path,
           name: displayName(path),
           kind: probe.kind,
-          role: meta.role ?? defaultRole(probe),
+          role,
           duration: probe.duration,
-          tags,
+          tags: normalizeTags([...tags, ...auto]),
           description: meta.description?.trim() ?? '',
           thumbnailPath: await this.thumbnail(id, path, probe),
           addedAt: this.now(),
@@ -216,6 +223,15 @@ export class LibraryStore {
         addedAt: this.now(),
       }
     })
+  }
+
+  private async audioTags(path: string): Promise<string[]> {
+    if (!this.opts.analyzeAudio) return []
+    try {
+      return featureTags(await this.opts.analyzeAudio(path))
+    } catch {
+      return [] // tags are a bonus; never fail an import over them
+    }
   }
 
   private async thumbnail(id: string, path: string, probe: LibraryProbe): Promise<string | undefined> {
