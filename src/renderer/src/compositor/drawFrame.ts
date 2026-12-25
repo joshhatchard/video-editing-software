@@ -6,6 +6,7 @@ import { withEffects } from './effects'
 import { TRANSITIONS } from './transitions'
 import { renderText } from './text'
 import { drawCaptions } from './captions'
+import './fonts'
 
 /**
  * Draw the whole project at `dc.time` onto the canvas. The ONE function used by both preview and export.

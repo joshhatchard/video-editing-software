@@ -74,6 +74,21 @@ describe('drawFrame', () => {
     expect(apply(d.m, x! + w! / 2, y! + h! / 2)[0]).toBeCloseTo(270)
   })
 
+  it('fades the picture in and out with fadeIn/fadeOut', () => {
+    const p = twoClipProject()
+    const c = p.tracks[0]!.clips[0]!
+    if (c.type === 'media') Object.assign(c, { fadeIn: 1, fadeOut: 2 })
+    const alphaAt = (t: number) => {
+      const { dc, fake } = dcFor(p, t)
+      drawFrame(dc)
+      return fake.calls('drawImage')[0]?.alpha ?? 0
+    }
+    expect(alphaAt(0)).toBe(0)
+    expect(alphaAt(0.5)).toBeCloseTo(0.5)
+    expect(alphaAt(2)).toBe(1)
+    expect(alphaAt(4.5)).toBeCloseTo(0.25)
+  })
+
   it('draws nothing for a frame that is not ready', () => {
     const p = twoClipProject()
     const { dc, fake } = dcFor(p, 1, new FakeFrames({}, new Set(['med_a'])))

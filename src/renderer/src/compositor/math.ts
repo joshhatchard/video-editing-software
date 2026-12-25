@@ -48,3 +48,11 @@ export function addFilter(current: string | undefined, extra: string): string {
   const base = current && current !== 'none' ? current : ''
   return base ? `${base} ${extra}` : extra
 }
+
+/** Linear fade-in/out envelope at `local` seconds into a clip of `duration` seconds (0..1). */
+export function fadeGain(local: number, duration: number, fadeIn: number, fadeOut: number): number {
+  let g = 1
+  if (fadeIn > 0) g *= clamp(local / fadeIn)
+  if (fadeOut > 0) g *= clamp((duration - local) / fadeOut)
+  return g
+}
