@@ -1,5 +1,10 @@
 import type { FrameSource } from '../compositor/types'
-import type { FrameRequest } from './requests'
+
+/** One entry of the compositor's `frameRequests(project, time)`. */
+export interface FrameRequest {
+  mediaId: string
+  sourceTime: number
+}
 
 /** One decoder for one media file at one playback position. */
 export interface MediaHandle {

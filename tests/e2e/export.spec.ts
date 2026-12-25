@@ -103,6 +103,28 @@ test('exports a 5 s reel to a 1080x1920 H.264/AAC MP4', async () => {
     })
     expect(info.streams.find((s) => s.codec_type === 'audio')?.codec_name).toBe('aac')
     expect(Number(info.format.duration)).toBeCloseTo(5, 0)
+
+    // The footage itself made it into the frames (drawFrame painted the video, not just the background).
+    const stats = spawnSync(
+      ffmpeg,
+      [
+        '-hide_banner',
+        '-ss',
+        '2',
+        '-i',
+        out,
+        '-frames:v',
+        '1',
+        '-vf',
+        'signalstats,metadata=print',
+        '-f',
+        'null',
+        '-',
+      ],
+      { encoding: 'utf8' },
+    )
+    const yavg = Number(/lavfi\.signalstats\.YAVG=([\d.]+)/.exec(stats.stderr)?.[1])
+    expect(yavg).toBeGreaterThan(40)
   } finally {
     await app.close()
     rmSync(dir, { recursive: true, force: true })

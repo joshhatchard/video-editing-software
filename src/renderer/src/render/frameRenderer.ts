@@ -1,10 +1,10 @@
 import type { Project } from '@shared/schema'
-import { drawFrame } from '../compositor/drawFrame'
-import type { FrameSource } from '../compositor/types'
-import { frameRequests } from './requests'
+import { drawFrame, frameRequests, type FrameSource } from '../compositor'
 
 /**
  * Draws export frames with the SAME drawFrame() the preview uses, and reads them back as RGBA.
+ * Before each frame it awaits `frames.prepare(frameRequests(project, time))`, as the compositor asks, so every
+ * video on screen (both sides of a transition included) has seeked to its exact frame.
  * The canvas is the project's own size; main scales to the export preset in ffmpeg.
  */
 export function createFrameRenderer(opts: {
