@@ -1,8 +1,8 @@
 import { z } from 'zod'
 import { Id, Seconds } from './common'
 import { CutReason } from './analysis'
-import { AspectPreset, CaptionMode, Effect, TextAnimation, TransitionType } from './project'
-import { TextStyle } from './style'
+import { AspectPreset, CaptionMode, Effect, Keyframes, TextAnimation, TransitionType } from './project'
+import { TextStylePatch, TransformPatch } from './style'
 
 /**
  * The edit list is the ONE contract between the AI and the app. The AI never touches project JSON
@@ -45,11 +45,32 @@ export const EditOp = z.discriminatedUnion('op', [
   z.object({
     op: z.literal('setClipProps'),
     clipId: Id,
-    speed: z.number().positive().optional(),
+    /** Playback speed, 0.5 (half speed) to 2 (double). The clip's length changes and later clips move to follow. */
+    speed: z.number().min(0.5).max(2).optional(),
     volume: z.number().min(0).max(4).optional(),
     fadeIn: Seconds.optional(),
     fadeOut: Seconds.optional(),
     label: z.string().optional(),
+    /** Media clips: fill the frame (crop) or show the whole picture. */
+    fit: z.enum(['cover', 'contain']).optional(),
+    /** Media clips: lower other audio (music) while this clip plays. */
+    ducking: z.boolean().optional(),
+    /** Media and text clips: fields given replace those of the static transform; others are kept. Keyframed properties still win while animated. */
+    transform: TransformPatch.optional(),
+    /** Text clips only. */
+    animationIn: TextAnimation.optional(),
+    animationOut: TextAnimation.optional(),
+    reason,
+  }),
+  /** Track switches and level. `volume` scales every clip on the track. */
+  z.object({
+    op: z.literal('setTrackProps'),
+    trackId: Id,
+    name: z.string().min(1).optional(),
+    muted: z.boolean().optional(),
+    hidden: z.boolean().optional(),
+    locked: z.boolean().optional(),
+    volume: z.number().min(0).max(4).optional(),
     reason,
   }),
   /** Put a media asset (or library clip) on the timeline. With `overlay` it goes on a video track above the main one (meme cutaways). */
@@ -75,13 +96,20 @@ export const EditOp = z.discriminatedUnion('op', [
   z.object({ op: z.literal('removeTransition'), transitionId: Id, reason }),
   z.object({ op: z.literal('addEffect'), clipId: Id, effect: Effect.omit({ id: true }), reason }),
   z.object({ op: z.literal('removeEffect'), clipId: Id, effectId: Id, reason }),
+  /**
+   * Animate a clip's position, zoom, rotation or opacity. Each property given replaces that
+   * property's keyframes; an empty list makes it static again; properties not given are kept.
+   * Times are seconds from the clip's start. Punch-in: scale [{t:0,value:1},{t:0.2,value:1.25}]
+   * with x/y easing toward the subject.
+   */
+  z.object({ op: z.literal('setKeyframes'), clipId: Id, keyframes: Keyframes, reason }),
   z.object({
     op: z.literal('addText'),
     text: z.string().min(1),
     start: Seconds,
     duration: z.number().positive(),
     role: z.enum(['headline', 'text', 'title']).default('text'),
-    style: TextStyle.partial().optional(),
+    style: TextStylePatch.optional(),
     y: z.number().min(0).max(1).optional(),
     animationIn: TextAnimation.optional(),
     reason,
@@ -90,7 +118,7 @@ export const EditOp = z.discriminatedUnion('op', [
     op: z.literal('updateText'),
     clipId: Id,
     text: z.string().optional(),
-    style: TextStyle.partial().optional(),
+    style: TextStylePatch.optional(),
     reason,
   }),
   /** Turn captions on/off or switch style. Cues are (re)built from transcripts by the engine. */
@@ -98,7 +126,7 @@ export const EditOp = z.discriminatedUnion('op', [
     op: z.literal('setCaptions'),
     enabled: z.boolean(),
     mode: CaptionMode.optional(),
-    style: TextStyle.partial().optional(),
+    style: TextStylePatch.optional(),
     highlightColor: z.string().optional(),
     y: z.number().min(0).max(1).optional(),
     reason,

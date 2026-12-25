@@ -1,5 +1,7 @@
 import { z } from 'zod'
+import { AnalysisResult } from './analysis'
 import { EditList } from './editlist'
+import { LibraryItem } from './media'
 
 export const AiProviderId = z.enum(['claude-code', 'codex', 'anthropic-api', 'mock'])
 export type AiProviderId = z.infer<typeof AiProviderId>
@@ -55,6 +57,14 @@ export const AiEditRequest = z.object({
   history: z.array(ChatMessage),
   /** Resume this provider session if set (multi-turn chat). */
   sessionId: z.string().optional(),
+  /** Cut suggestions the renderer already got from `analysis.run`, so the AI can use them. */
+  analysis: z.array(AnalysisResult).optional(),
+  /** The meme/b-roll library the AI may pick cutaways from (from `library.list`). Only these fields are sent to the model. */
+  library: z
+    .array(
+      LibraryItem.pick({ id: true, name: true, tags: true, description: true, duration: true, role: true }),
+    )
+    .optional(),
 })
 export type AiEditRequest = z.infer<typeof AiEditRequest>
 

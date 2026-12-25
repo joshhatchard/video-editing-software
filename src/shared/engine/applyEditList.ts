@@ -1,4 +1,4 @@
-import { current, isDraft, produce, type Draft } from 'immer'
+import { produce, type Draft } from 'immer'
 import {
   DEFAULT_TRANSFORM,
   TextStyle,
@@ -6,12 +6,16 @@ import {
   type Clip,
   type EditList,
   type EditOp,
+  type MediaAsset,
   type MediaClip,
   type Project,
   type TextClip,
   type Track,
 } from '../schema'
+import { EditError } from './errors'
 import { newId } from './ids'
+import { addMusic, insertMedia } from './media'
+import { insertTrack, placeOnFreeTrack, trackProblems } from './placement'
 import { ASPECT_SIZES } from './project'
 import {
   EPS,
@@ -23,13 +27,11 @@ import {
   sourceOut,
   sourceToTimeline,
 } from './timeline'
+import { cutTrackRange, followRemoval, splitAt } from './trackOps'
 
-export class EditError extends Error {}
-export class NotImplementedError extends EditError {
-  constructor(op: string) {
-    super(`'${op}' is not implemented yet`)
-  }
-}
+import { NotImplementedError } from './errors'
+
+export { EditError, NotImplementedError } from './errors'
 
 export interface ApplyResult {
   project: Project
@@ -52,19 +54,42 @@ export function applyEditList(
 ): ApplyResult {
   const ops = Array.isArray(list) ? list : list.ops
   const results: ApplyOpResult[] = []
-  const next = produce(project, (draft) => {
-    ops.forEach((op, index) => {
-      try {
+  let next = project
+  ops.forEach((op, index) => {
+    try {
+      // Each op runs in its own draft, so an op that throws halfway leaves no partial change.
+      next = produce(next, (draft) => {
         applyOp(draft, op)
-        results.push({ index, op: op.op, ok: true })
-      } catch (e) {
-        results.push({ index, op: op.op, ok: false, error: e instanceof Error ? e.message : String(e) })
-      }
-    })
-    dropDanglingTransitions(draft)
-    if (results.some((r) => r.ok)) draft.updatedAt = now
+        guardTracks(next, draft)
+      })
+      results.push({ index, op: op.op, ok: true })
+    } catch (e) {
+      results.push({ index, op: op.op, ok: false, error: e instanceof Error ? e.message : String(e) })
+    }
   })
-  return { project: next, results, changed: results.some((r) => r.ok) }
+  const changed = results.some((r) => r.ok)
+  if (changed)
+    next = produce(next, (draft) => {
+      dropDanglingTransitions(draft)
+      draft.updatedAt = now
+    })
+  return { project: next, results, changed }
+}
+
+/**
+ * Reject an op that left any track with overlapping or out-of-order clips. Tracks that were already
+ * broken before the op (an old or hand-edited file) are not held against it.
+ */
+function guardTracks(before: Project, draft: P): void {
+  const was = new Map(before.tracks.map((t) => [t.id, t]))
+  const media = new Map(draft.media.map((m) => [m.id, m as MediaAsset]))
+  for (const t of draft.tracks) {
+    const problems = trackProblems(t as Track, media)
+    if (problems.length === 0) continue
+    const old = was.get(t.id)
+    if (old && trackProblems(old, media).length > 0) continue
+    throw new EditError(problems[0]!)
+  }
 }
 
 type P = Draft<Project>
@@ -176,7 +201,7 @@ function applyOp(p: P, op: EditOp): void {
       return
     }
     case 'addText': {
-      const track = p.tracks.find((t) => t.kind === 'text') ?? pushTrack(p, { kind: 'text', name: 'Text' })
+      const track = p.tracks.find((t) => t.kind === 'text') ?? insertTrack(p, 'text', 'Text')
       const base = TextStyle.parse({})
       const headline = op.role === 'headline'
       const clip: TextClip = {
@@ -206,11 +231,18 @@ function applyOp(p: P, op: EditOp): void {
       if (op.aspect !== 'custom') Object.assign(p.settings, ASPECT_SIZES[op.aspect])
       return
     }
-    // Owned by the engine workstream (WS1); see docs/WORKSTREAMS.md.
     case 'insertMedia':
-    case 'setCaptions':
+      return insertMedia(p, op)
     case 'addMusic':
+      return addMusic(p, op)
     case 'addVoiceover':
+      throw new EditError(
+        "the voiceover hasn't been generated yet: turn it into speech and use resolveVoiceover before applying",
+      )
+    // Owned by the engine workstream (WS1); see docs/WORKSTREAMS.md.
+    case 'setCaptions':
+    case 'setKeyframes':
+    case 'setTrackProps':
       throw new NotImplementedError(op.op)
     default: {
       const never: never = op
@@ -234,92 +266,10 @@ function mustFind(p: P, clipId: string): { track: Draft<Track>; clip: Draft<Clip
   return hit
 }
 
-function pushTrack(p: P, t: Pick<Track, 'kind' | 'name'>): Draft<Track> {
-  const track: Track = {
-    id: newId('trk'),
-    main: false,
-    muted: false,
-    hidden: false,
-    locked: false,
-    volume: 1,
-    clips: [],
-    ...t,
-  }
-  p.tracks.push(track)
-  return p.tracks[p.tracks.length - 1]!
-}
-
-/** Put a clip on `preferred` if free at that time, else on another track of the same kind, else a new one. */
-function placeOnFreeTrack(p: P, preferred: Draft<Track>, clip: Clip): void {
-  const free = (t: Draft<Track>) =>
-    !t.locked && !t.clips.some((c) => c.start < clipEnd(clip) - EPS && clipEnd(c) > clip.start + EPS)
-  const track = free(preferred)
-    ? preferred
-    : (p.tracks.find((t) => t.kind === preferred.kind && free(t)) ??
-      pushTrack(p, { kind: preferred.kind, name: preferred.name }))
-  track.clips.push(clip)
-  sortClips(track)
-}
-
-/** Split a clip into two at timeline time `at`. Returns the right-hand piece. */
-export function splitAt(track: Draft<Track>, clip: Draft<Clip>, at: number): Draft<Clip> {
-  if (at <= clip.start + EPS || at >= clipEnd(clip) - EPS)
-    throw new EditError('split point is outside the clip')
-  const leftDur = at - clip.start
-  const right = structuredClone(isDraft(clip) ? current(clip) : clip) as Draft<Clip>
-  right.id = newId('clip')
-  right.start = at
-  right.duration = clip.duration - leftDur
-  if (right.type === 'media' && clip.type === 'media') {
-    right.sourceIn = clip.sourceIn + leftDur * clip.speed
-    right.effects = right.effects
-      .filter((e) => e.offset >= leftDur)
-      .map((e) => ({ ...e, offset: e.offset - leftDur }))
-    clip.effects = clip.effects.filter((e) => e.offset < leftDur)
-    right.fadeIn = 0
-    clip.fadeOut = 0
-  }
-  clip.duration = leftDur
-  track.clips.push(right)
-  sortClips(track)
-  return right
-}
-
-/** Remove timeline range [start, end) from a track, optionally closing the gap. */
-export function cutTrackRange(track: Draft<Track>, start: number, end: number, ripple: boolean): void {
-  if (track.locked) return
-  for (const c of [...track.clips]) {
-    const cEnd = clipEnd(c)
-    if (cEnd <= start + EPS || c.start >= end - EPS) continue
-    if (c.start < start - EPS && cEnd > end + EPS) {
-      const right = splitAt(track, c, start)
-      trimLeft(right, end - start)
-    } else if (c.start >= start - EPS && cEnd <= end + EPS) {
-      track.clips.splice(track.clips.indexOf(c), 1)
-    } else if (c.start < start - EPS) {
-      c.duration = start - c.start
-    } else {
-      trimLeft(c, end - c.start)
-    }
-  }
-  if (ripple) shiftAfter(track, end, -(end - start))
-  sortClips(track)
-}
-
-function trimLeft(c: Draft<Clip>, amount: number): void {
-  c.start += amount
-  c.duration -= amount
-  if (c.type === 'media') {
-    c.sourceIn += amount * c.speed
-    c.effects = c.effects
-      .map((e) => ({ ...e, offset: e.offset - amount }))
-      .filter((e) => e.offset + e.duration > 0)
-  }
-}
-
 /**
- * Remove [sourceStart, sourceEnd) of a media file from the main track, closing the gap there and
- * shifting later clips on other tracks by the same amount (clips that straddle the cut on other tracks are left alone).
+ * Remove [sourceStart, sourceEnd) of a media file from the main track, closing the gap there. Other
+ * unlocked tracks follow the same time map (see `followRemoval`): later clips move left, clips that
+ * span the cut get shorter, clips that sat only on the removed footage go.
  */
 function cutSource(p: P, mediaId: string, sourceStart: number, sourceEnd: number): void {
   if (sourceEnd <= sourceStart) throw new EditError('sourceEnd must be after sourceStart')
@@ -339,7 +289,7 @@ function cutSource(p: P, mediaId: string, sourceStart: number, sourceEnd: number
     .sort((a, b) => b.start - a.start)
   for (const r of ranges) {
     cutTrackRange(main, r.start, r.end, true)
-    for (const t of p.tracks) if (t !== main && !t.locked) shiftAfter(t, r.end, -(r.end - r.start))
+    for (const t of p.tracks) if (t !== main) followRemoval(t, r.start, r.end)
   }
 }
 

@@ -1,9 +1,11 @@
 import { handle } from '../ipc'
-import { notImplemented } from '../notImplemented'
+import { ffmpegPath } from '../paths'
+import { runAnalysis } from './run'
 
 /** WS5 analysis: ffmpeg silencedetect → silences, then the pure detectors in src/shared/analysis. */
 export function registerAnalysisIpc(): void {
   handle('analysis', {
-    run: async () => notImplemented('Footage analysis', 'WS5'),
+    run: (asset, transcript, settings) =>
+      runAnalysis({ ffmpegPath: ffmpegPath(), log: (m) => console.warn(m) }, asset, transcript, settings),
   })
 }
