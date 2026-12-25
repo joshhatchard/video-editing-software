@@ -1,0 +1,9 @@
+/** Public surface of the compositor. Preview (WS3) and export (WS7) import from here. */
+export { drawFrame } from './drawFrame'
+export { frameRequests, resolveLayers, mediaSourceTime, transitionWindow, activeTransition } from './scene'
+export { EFFECTS, effectProgress } from './effects'
+export { TRANSITIONS } from './transitions'
+export { renderText, layoutText, textAnimState } from './text'
+export { drawCaptions, activeCue, activeWordIndex } from './captions'
+export { setCanvasFactory } from './canvas'
+export type * from './types'
