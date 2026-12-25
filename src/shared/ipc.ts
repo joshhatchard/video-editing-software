@@ -99,6 +99,11 @@ export interface Api {
     start(project: Project, outputPath: string, preset: ExportPreset): Promise<RenderJob>
     cancel(jobId: string): Promise<void>
   }
+  /** Synchronous helpers that run in the preload (no IPC round trip). */
+  files: {
+    /** Real path of a File from a drag-and-drop or <input type=file> (Electron 32+ removed File.path). Empty string if it has none. */
+    pathFor(file: File): string
+  }
   /** Main → renderer push events. Each returns an unsubscribe function. */
   on: {
     transcribeProgress(cb: (p: TranscribeProgress) => void): () => void
@@ -118,7 +123,7 @@ export const IPC_CHANNELS = {
   library: ['list', 'add', 'update', 'remove', 'toAsset'],
   tts: ['voices', 'speak'],
   render: ['start', 'cancel'],
-} as const satisfies { [K in Exclude<keyof Api, 'on'>]: readonly (keyof Api[K])[] }
+} as const satisfies { [K in Exclude<keyof Api, 'on' | 'files'>]: readonly (keyof Api[K])[] }
 
 export const IPC_EVENTS = {
   transcribeProgress: 'event:transcribeProgress',
