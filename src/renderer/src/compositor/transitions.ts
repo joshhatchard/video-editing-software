@@ -9,9 +9,11 @@ import {
   clamp,
   easeInCubic,
   easeInOutCubic,
+  easeOutBack,
   easeOutCubic,
   frameIndex,
   hashString,
+  lerp,
 } from './math'
 
 const num = (t: Transition, key: string, fallback: number): number => {
@@ -131,6 +133,91 @@ const glitch: TransitionRenderer = (dc, from, to, p, tr) => {
   paintGlitched(dc, paint, num(tr, 'intensity', 0.9) * (0.3 + 0.7 * atCut(p)), seed, f)
 }
 
+/** A spins out (zooming in, blurring), B spins in from the other side and settles. */
+const spin: TransitionRenderer = (dc, from, to, p, tr) => {
+  const turn = (num(tr, 'degrees', 180) * Math.PI) / 180
+  const rotate = p < 0.5 ? turn * easeInCubic(p * 2) : -turn * (1 - easeOutCubic((p - 0.5) * 2))
+  const scale = 1 + 1.2 * atCut(p) // zoom keeps the rotated frame's corners covered
+  withBlur(dc, Math.pow(atCut(p), 2) * 16 * unit(dc), () =>
+    aroundPoint(dc.ctx, dc.width / 2, dc.height / 2, { rotate, scale }, () => cutAt(p, from, to)(dc)),
+  )
+}
+
+/** B appears inside a circle that grows from the centre until it covers the frame. */
+const iris: TransitionRenderer = (dc, from, to, p) => {
+  from(dc)
+  const r = easeInOutCubic(p) * Math.hypot(dc.width, dc.height) * 0.5
+  if (r <= 0) return
+  const { ctx } = dc
+  ctx.save()
+  ctx.beginPath()
+  ctx.arc(dc.width / 2, dc.height / 2, r, 0, Math.PI * 2)
+  ctx.clip()
+  to(dc)
+  ctx.restore()
+}
+
+/** Crossfade under a warm light band that sweeps across the frame, brightest at the cut. */
+const lightLeak: TransitionRenderer = (dc, from, to, p, tr) => {
+  fade(dc, from, to, p, tr)
+  const { ctx, width: W, height: H } = dc
+  const a = bell(p) * num(tr, 'intensity', 0.9)
+  if (a <= 0) return
+  const x = lerp(-0.6, 1.6, p) * W
+  const g = ctx.createLinearGradient(x - W * 0.7, 0, x + W * 0.7, H * 0.4)
+  g.addColorStop(0, 'rgba(255,120,30,0)')
+  g.addColorStop(0.35, 'rgba(255,120,30,0.85)')
+  g.addColorStop(0.55, 'rgba(255,225,150,1)')
+  g.addColorStop(0.75, 'rgba(255,80,60,0.6)')
+  g.addColorStop(1, 'rgba(255,80,60,0)')
+  ctx.save()
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.globalCompositeOperation = 'screen'
+  ctx.globalAlpha *= clamp(a)
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, W, H)
+  ctx.restore()
+}
+
+/** A stretches sideways (squashing vertically) until the cut; B springs back from stretched with an overshoot. */
+const stretch: TransitionRenderer = (dc, from, to, p) => {
+  const k = p < 0.5 ? easeInCubic(p * 2) : 1 - easeOutBack((p - 0.5) * 2)
+  const { ctx } = dc
+  ctx.save()
+  ctx.translate(dc.width / 2, dc.height / 2)
+  // Only ever wider than the frame (the overshoot springs outwards too), so no background shows at the edges.
+  ctx.scale(1 + 2.5 * Math.abs(k), 1 + 0.08 * Math.abs(k))
+  ctx.translate(-dc.width / 2, -dc.height / 2)
+  withBlur(dc, Math.abs(k) * 10 * unit(dc), () => cutAt(p, from, to)(dc))
+  ctx.restore()
+}
+
+/** Both clips blur out and back in while crossfading. */
+const blurDissolve: TransitionRenderer = (dc, from, to, p, tr) => {
+  withBlur(dc, bell(p) * num(tr, 'radius', 28) * unit(dc), () => fade(dc, from, to, p, tr))
+}
+
+/** A splits down the middle (or across with direction 'up'/'down') and the halves slide apart over B. */
+const split: TransitionRenderer = (dc, from, to, p, tr) => {
+  to(dc)
+  const e = easeInOutCubic(p)
+  const vertical = str(tr, 'direction', 'left') === 'up' || str(tr, 'direction', 'left') === 'down'
+  const { ctx, width: W, height: H } = dc
+  const half = (side: -1 | 1) => {
+    ctx.save()
+    ctx.beginPath()
+    if (vertical) ctx.rect(0, side < 0 ? 0 : H / 2, W, H / 2)
+    else ctx.rect(side < 0 ? 0 : W / 2, 0, W / 2, H)
+    ctx.clip()
+    const d = side * e * (vertical ? H / 2 : W / 2)
+    ctx.translate(vertical ? 0 : d, vertical ? d : 0)
+    from(dc)
+    ctx.restore()
+  }
+  half(-1)
+  half(1)
+}
+
 export const TRANSITIONS: TransitionRegistry = {
   fade,
   dipToBlack: dip('#000000'),
@@ -141,4 +228,10 @@ export const TRANSITIONS: TransitionRegistry = {
   slide,
   shake,
   glitch,
+  spin,
+  iris,
+  lightLeak,
+  stretch,
+  blurDissolve,
+  split,
 }

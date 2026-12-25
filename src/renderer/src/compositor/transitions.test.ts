@@ -77,3 +77,48 @@ describe('transitions', () => {
     expect(run('zoomPunch', 1).calls('fillText')[0]!.m[0]).toBeCloseTo(1)
   })
 })
+
+describe('newer transitions', () => {
+  it('iris reveals B inside a growing circle', () => {
+    const f = run('iris', 0.5)
+    expect(f.ops.map((o) => o.op)).toEqual(['fillText', 'clip', 'fillText'])
+    expect(drawn(f)).toEqual(['A', 'B'])
+    expect(drawn(run('iris', 0))).toEqual(['A'])
+  })
+
+  it('split slides the two halves of A apart over B', () => {
+    const f = run('split', 0.5)
+    expect(drawn(f)).toEqual(['B', 'A', 'A'])
+    const [, left, right] = f.calls('fillText')
+    expect(left!.m[4]).toBeCloseTo(-270)
+    expect(right!.m[4]).toBeCloseTo(270)
+    expect(f.calls('clip')).toHaveLength(2)
+  })
+
+  it('lightLeak crossfades under a warm screen-blended sweep', () => {
+    const f = run('lightLeak', 0.5)
+    expect(drawn(f)).toEqual(['A', 'B'])
+    const sweep = f.calls('fillRect')[0]!
+    expect(sweep.composite).toBe('screen')
+    expect((sweep.fillStyle as { kind: string }).kind).toBe('linear')
+    expect(run('lightLeak', 0).calls('fillRect')).toHaveLength(0)
+  })
+
+  it('stretch widens A before the cut and B springs back to normal', () => {
+    expect(run('stretch', 0.45).calls('fillText')[0]!.m[0]).toBeGreaterThan(2)
+    expect(run('stretch', 1).calls('fillText')[0]!.m[0]).toBeCloseTo(1)
+  })
+
+  it('spin turns A away and lands B upright', () => {
+    const turning = run('spin', 0.45).calls('fillText')[0]!.m
+    expect(Math.abs(turning[1])).toBeGreaterThan(0.1)
+    const end = run('spin', 1).calls('fillText')[0]!.m
+    expect(end[1]).toBeCloseTo(0)
+    expect(end[0]).toBeCloseTo(1)
+  })
+
+  it('blurDissolve blurs most in the middle', () => {
+    expect(run('blurDissolve', 0.5).calls('fillText')[0]!.filter).toBe('blur(28.00px)')
+    expect(run('blurDissolve', 0).calls('fillText')[0]!.filter).toBe('none')
+  })
+})
