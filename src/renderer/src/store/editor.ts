@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { applyEditList, createProject, History, type ApplyResult } from '@shared/engine'
+import { applyEditList, createProject, History, refreshCaptions, type ApplyResult } from '@shared/engine'
 import type { ChatMessage, EditList, EditOp, Project } from '@shared/schema'
 
 /**
@@ -76,3 +76,14 @@ export const useEditor = create<EditorState>((set, get) => ({
   setZoom: (zoom) => set({ zoom: Math.min(600, Math.max(10, zoom)) }),
   pushChat: (m) => set({ chat: [...get().chat, m] }),
 }))
+
+/**
+ * Keep captions in step with transcripts. Edit lists already re-time captions; this covers transcripts that
+ * arrive or change outside an edit list (transcription finishing, a corrected word). refreshCaptions returns
+ * the same object when nothing changes, so this never loops and never touches the undo stack.
+ */
+useEditor.subscribe((state, prev) => {
+  if (state.project.transcripts === prev.project.transcripts || state.project.captions.length === 0) return
+  const next = refreshCaptions(state.project)
+  if (next !== state.project) useEditor.setState({ project: next })
+})

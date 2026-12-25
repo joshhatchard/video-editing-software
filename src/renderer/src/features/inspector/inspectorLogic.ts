@@ -1,4 +1,3 @@
-import { produce, type Draft } from 'immer'
 import { clipEnd, findClip } from '@shared/engine'
 import type {
   CaptionMode,
@@ -21,6 +20,9 @@ import { TextStyle as TextStyleSchema } from '@shared/schema'
 
 /** Matches the engine's tolerance for "these two clips touch" (addTransition). */
 export const ADJACENT_TOLERANCE = 0.05
+/** The engine's speed range (setClipProps). */
+export const SPEED_MIN = 0.5
+export const SPEED_MAX = 2
 
 export interface Selection {
   track: Track
@@ -74,7 +76,7 @@ export function clipPropsOps(clip: Clip, patch: ClipPropsPatch): EditOp[] {
   }
   if (clip.type === 'media') {
     if (patch.speed !== undefined && patch.speed !== clip.speed) {
-      op.speed = clamp(patch.speed, 0.1, 8)
+      op.speed = clamp(patch.speed, SPEED_MIN, SPEED_MAX)
       changed = true
     }
     if (patch.volume !== undefined && patch.volume !== clip.volume) {
@@ -92,41 +94,39 @@ export function clipPropsOps(clip: Clip, patch: ClipPropsPatch): EditOp[] {
   return changed ? [op] : []
 }
 
-/**
- * Changes the edit list can't express yet (transform, fit, ducking, text position and animation).
- * Returns a new project for `replace()`, or the same project when nothing changed.
- */
-export function updateClip(project: Project, clipId: string, recipe: (clip: Draft<Clip>) => void): Project {
-  return produce(project, (draft) => {
-    const hit = findClip(draft as Project, clipId) as { clip: Draft<Clip> } | undefined
-    if (hit) recipe(hit.clip)
-  })
+type SetClipProps = Extract<EditOp, { op: 'setClipProps' }>
+
+/** Moves, scales, rotates or fades the picture. Only the fields that changed are sent. */
+export function transformOps(clip: Clip, patch: Partial<Transform>): EditOp[] {
+  if (clip.type !== 'media' && clip.type !== 'text') return []
+  const changed: Partial<Transform> = {}
+  for (const [k, v] of Object.entries(patch) as [keyof Transform, number | undefined][]) {
+    if (v !== undefined && v !== clip.transform[k]) changed[k] = v
+  }
+  return Object.keys(changed).length ? [{ op: 'setClipProps', clipId: clip.id, transform: changed }] : []
 }
 
-export function setTransform(project: Project, clipId: string, patch: Partial<Transform>): Project {
-  return updateClip(project, clipId, (c) => {
-    if (c.type === 'media' || c.type === 'text') Object.assign(c.transform, patch)
-  })
+/** Fit (fill frame / show all) and ducking, media clips only. */
+export function mediaFieldOps(clip: Clip, patch: Partial<Pick<MediaClip, 'fit' | 'ducking'>>): EditOp[] {
+  if (clip.type !== 'media') return []
+  const op: SetClipProps = { op: 'setClipProps', clipId: clip.id }
+  if (patch.fit !== undefined && patch.fit !== clip.fit) op.fit = patch.fit
+  if (patch.ducking !== undefined && patch.ducking !== clip.ducking) op.ducking = patch.ducking
+  return op.fit === undefined && op.ducking === undefined ? [] : [op]
 }
 
-export function setMediaFields(
-  project: Project,
-  clipId: string,
-  patch: Partial<Pick<MediaClip, 'fit' | 'ducking'>>,
-): Project {
-  return updateClip(project, clipId, (c) => {
-    if (c.type === 'media') Object.assign(c, patch)
-  })
-}
-
-export function setTextAnimation(
-  project: Project,
-  clipId: string,
+/** How text comes in and goes out, text clips only. */
+export function textAnimationOps(
+  clip: Clip,
   patch: Partial<Pick<TextClip, 'animationIn' | 'animationOut'>>,
-): Project {
-  return updateClip(project, clipId, (c) => {
-    if (c.type === 'text') Object.assign(c, patch)
-  })
+): EditOp[] {
+  if (clip.type !== 'text') return []
+  const op: SetClipProps = { op: 'setClipProps', clipId: clip.id }
+  if (patch.animationIn !== undefined && patch.animationIn !== clip.animationIn)
+    op.animationIn = patch.animationIn
+  if (patch.animationOut !== undefined && patch.animationOut !== clip.animationOut)
+    op.animationOut = patch.animationOut
+  return op.animationIn === undefined && op.animationOut === undefined ? [] : [op]
 }
 
 // ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { applyEditList } from '@shared/engine'
 import { fakeMediaClip, fakeProject } from '@shared/engine/testing'
-import type { Project, TextClip } from '@shared/schema'
+import type { MediaClip, Project, TextClip } from '@shared/schema'
 import {
   CAPTION_PRESETS,
   captionOp,
@@ -15,9 +15,9 @@ import {
   neighbours,
   newEffect,
   presetPatch,
-  setMediaFields,
-  setTextAnimation,
-  setTransform,
+  mediaFieldOps,
+  textAnimationOps,
+  transformOps,
   singleSelection,
   TEXT_PRESETS,
   transitionOps,
@@ -79,7 +79,7 @@ describe('clipPropsOps', () => {
   })
   it('keeps values in range and fades inside the clip', () => {
     expect(clipPropsOps(clip, { volume: 9, fadeIn: 5, speed: 0 })).toEqual([
-      { op: 'setClipProps', clipId: 'clip_a', volume: 4, fadeIn: 2, speed: 0.1 },
+      { op: 'setClipProps', clipId: 'clip_a', volume: 4, fadeIn: 2, speed: 0.5 },
     ])
   })
   it('labels text clips but ignores media-only fields', () => {
@@ -96,30 +96,58 @@ describe('clipPropsOps', () => {
   })
 })
 
-describe('fields without an edit op', () => {
-  it('sets transform, fit, ducking and text animation without touching the input', () => {
-    const p = threeClips()
-    const moved = setTransform(p, 'clip_a', { scale: 1.5, y: 0.3 })
-    expect(moved.tracks[0]!.clips[0]).toMatchObject({ transform: { scale: 1.5, y: 0.3, x: 0.5 } })
-    expect(p.tracks[0]!.clips[0]).toMatchObject({ transform: { scale: 1 } })
-    expect(setMediaFields(p, 'clip_b', { fit: 'contain', ducking: true }).tracks[0]!.clips[1]).toMatchObject({
-      fit: 'contain',
-      ducking: true,
-    })
-    // Not a text clip, so nothing changes and the same object comes back.
-    expect(setTextAnimation(p, 'clip_a', { animationIn: 'fade' })).toBe(p)
-    expect(setTransform(p, 'clip_gone', { x: 0 })).toBe(p)
+describe('picture, fit, ducking and animation ops', () => {
+  const clip = fakeMediaClip({ id: 'clip_a', start: 0, duration: 4 })
+  it('sends only the transform fields that changed', () => {
+    expect(transformOps(clip, { scale: 1.5, x: 0.5 })).toEqual([
+      { op: 'setClipProps', clipId: 'clip_a', transform: { scale: 1.5 } },
+    ])
+    expect(transformOps(clip, { x: 0.5 })).toEqual([])
   })
-  it('animates text clips', () => {
-    const p = applyEditList(threeClips(), [
-      { op: 'addText', text: 'hi', start: 0, duration: 2, role: 'text' },
-    ]).project
-    const id = p.tracks.find((t) => t.kind === 'text')!.clips[0]!.id
-    const next = setTextAnimation(p, id, { animationIn: 'typewriter', animationOut: 'fade' })
-    expect(next.tracks.find((t) => t.kind === 'text')!.clips[0]).toMatchObject({
+  it('sets fit and ducking on media clips only', () => {
+    expect(mediaFieldOps(clip, { fit: 'contain', ducking: false })).toEqual([
+      { op: 'setClipProps', clipId: 'clip_a', fit: 'contain' },
+    ])
+    expect(mediaFieldOps(clip, { fit: 'cover' })).toEqual([])
+    const text = { id: 'clip_t', type: 'text', animationIn: 'pop', animationOut: 'none' } as TextClip
+    expect(mediaFieldOps(text, { fit: 'contain' })).toEqual([])
+  })
+  it('sets text animation on text clips only', () => {
+    const text = { id: 'clip_t', type: 'text', animationIn: 'pop', animationOut: 'none' } as TextClip
+    expect(textAnimationOps(text, { animationIn: 'pop', animationOut: 'fade' })).toEqual([
+      { op: 'setClipProps', clipId: 'clip_t', animationOut: 'fade' },
+    ])
+    expect(textAnimationOps(clip, { animationIn: 'fade' })).toEqual([])
+  })
+  it('the engine applies them as one undo step each', () => {
+    let p = threeClips()
+    const a = () => p.tracks[0]!.clips[0] as MediaClip
+    for (const ops of [
+      transformOps(a(), { scale: 1.5, y: 0.3 }),
+      mediaFieldOps(a(), { fit: 'contain', ducking: true }),
+    ]) {
+      const r = applyEditList(p, ops)
+      expect(r.results.every((x) => x.ok)).toBe(true)
+      p = r.project
+    }
+    expect(a()).toMatchObject({ fit: 'contain', ducking: true, transform: { scale: 1.5, y: 0.3, x: 0.5 } })
+    p = applyEditList(p, [{ op: 'addText', text: 'hi', start: 0, duration: 2, role: 'text' }]).project
+    const text = p.tracks.find((t) => t.kind === 'text')!.clips[0] as TextClip
+    const r = applyEditList(p, textAnimationOps(text, { animationIn: 'typewriter', animationOut: 'fade' }))
+    expect(r.results.every((x) => x.ok)).toBe(true)
+    expect(r.project.tracks.find((t) => t.kind === 'text')!.clips[0]).toMatchObject({
       animationIn: 'typewriter',
       animationOut: 'fade',
     })
+  })
+
+  it('builds ops the edit list schema accepts', async () => {
+    const { EditOp } = await import('@shared/schema')
+    for (const op of [
+      ...transformOps(clip, { scale: 2, rotation: 10 }),
+      ...mediaFieldOps(clip, { ducking: true }),
+    ])
+      expect(EditOp.safeParse(op).success).toBe(true)
   })
 })
 
