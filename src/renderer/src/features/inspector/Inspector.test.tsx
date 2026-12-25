@@ -110,6 +110,16 @@ describe('Inspector', () => {
       ])
     })
 
+    it('really moves, scales and refits the clip through the engine', () => {
+      render(<Inspector />)
+      drag('Scale', 1.4)
+      drag('Rotation', 15)
+      fireEvent.click(screen.getByRole('radio', { name: 'Show all' }))
+      expect(clip('clip_b')).toMatchObject({ fit: 'contain', transform: { scale: 1.4, rotation: 15 } })
+      act(() => state().undo())
+      expect(clip('clip_b')).toMatchObject({ fit: 'cover' })
+    })
+
     it('adds and removes an effect at the playhead', () => {
       state().setTime(12)
       render(<Inspector />)
@@ -189,6 +199,14 @@ describe('Inspector', () => {
         { op: 'setClipProps', clipId: id, animationIn: 'slideUp' },
       ])
     })
+  })
+
+  it('really animates text through the engine', () => {
+    state().select([textId()])
+    render(<Inspector />)
+    fireEvent.change(screen.getByRole('combobox', { name: 'Goes out' }), { target: { value: 'fade' } })
+    drag('Up/down', 0.2)
+    expect(clip(textId())).toMatchObject({ animationOut: 'fade', transform: { y: 0.2 } })
   })
 
   describe('captions', () => {

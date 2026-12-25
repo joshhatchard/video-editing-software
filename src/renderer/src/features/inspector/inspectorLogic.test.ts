@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { applyEditList } from '@shared/engine'
 import { fakeMediaClip, fakeProject } from '@shared/engine/testing'
-import type { Project, TextClip } from '@shared/schema'
+import type { MediaClip, Project, TextClip } from '@shared/schema'
 import {
   CAPTION_PRESETS,
   captionOp,
@@ -119,6 +119,28 @@ describe('picture, fit, ducking and animation ops', () => {
     ])
     expect(textAnimationOps(clip, { animationIn: 'fade' })).toEqual([])
   })
+  it('the engine applies them as one undo step each', () => {
+    let p = threeClips()
+    const a = () => p.tracks[0]!.clips[0] as MediaClip
+    for (const ops of [
+      transformOps(a(), { scale: 1.5, y: 0.3 }),
+      mediaFieldOps(a(), { fit: 'contain', ducking: true }),
+    ]) {
+      const r = applyEditList(p, ops)
+      expect(r.results.every((x) => x.ok)).toBe(true)
+      p = r.project
+    }
+    expect(a()).toMatchObject({ fit: 'contain', ducking: true, transform: { scale: 1.5, y: 0.3, x: 0.5 } })
+    p = applyEditList(p, [{ op: 'addText', text: 'hi', start: 0, duration: 2, role: 'text' }]).project
+    const text = p.tracks.find((t) => t.kind === 'text')!.clips[0] as TextClip
+    const r = applyEditList(p, textAnimationOps(text, { animationIn: 'typewriter', animationOut: 'fade' }))
+    expect(r.results.every((x) => x.ok)).toBe(true)
+    expect(r.project.tracks.find((t) => t.kind === 'text')!.clips[0]).toMatchObject({
+      animationIn: 'typewriter',
+      animationOut: 'fade',
+    })
+  })
+
   it('builds ops the edit list schema accepts', async () => {
     const { EditOp } = await import('@shared/schema')
     for (const op of [
