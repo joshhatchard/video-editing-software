@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { Id, Seconds } from './common'
 import { CutReason } from './analysis'
-import { AspectPreset, CaptionMode, Effect, TextAnimation, TransitionType } from './project'
+import { AspectPreset, CaptionMode, Effect, Keyframes, TextAnimation, TransitionType } from './project'
 import { TextStyle } from './style'
 
 /**
@@ -45,7 +45,8 @@ export const EditOp = z.discriminatedUnion('op', [
   z.object({
     op: z.literal('setClipProps'),
     clipId: Id,
-    speed: z.number().positive().optional(),
+    /** Playback speed, 0.5 (half speed) to 2 (double). The clip's length changes and later clips move to follow. */
+    speed: z.number().min(0.5).max(2).optional(),
     volume: z.number().min(0).max(4).optional(),
     fadeIn: Seconds.optional(),
     fadeOut: Seconds.optional(),
@@ -75,6 +76,13 @@ export const EditOp = z.discriminatedUnion('op', [
   z.object({ op: z.literal('removeTransition'), transitionId: Id, reason }),
   z.object({ op: z.literal('addEffect'), clipId: Id, effect: Effect.omit({ id: true }), reason }),
   z.object({ op: z.literal('removeEffect'), clipId: Id, effectId: Id, reason }),
+  /**
+   * Animate a clip's position, zoom, rotation or opacity. Each property given replaces that
+   * property's keyframes; an empty list makes it static again; properties not given are kept.
+   * Times are seconds from the clip's start. Punch-in: scale [{t:0,value:1},{t:0.2,value:1.25}]
+   * with x/y easing toward the subject.
+   */
+  z.object({ op: z.literal('setKeyframes'), clipId: Id, keyframes: Keyframes, reason }),
   z.object({
     op: z.literal('addText'),
     text: z.string().min(1),
