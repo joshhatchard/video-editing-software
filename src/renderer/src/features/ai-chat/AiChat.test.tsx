@@ -123,3 +123,66 @@ describe('AiChat', () => {
     expect(screen.getByText('make it punchier')).toBeTruthy()
   })
 })
+
+describe('Suggested cuts tab', () => {
+  it('finds cuts, lets the user reject one, and applies the rest', async () => {
+    const p = createProject({ name: 'Reel' })
+    useEditor.getState().load(p, null)
+    // Put footage on the timeline through the engine so the tab has something to analyse.
+    useEditor.getState().replace({ ...p, media: [fakeAsset('med_f', 10)] }, 'import')
+    useEditor
+      .getState()
+      .apply(
+        [
+          {
+            op: 'insertMedia',
+            mediaId: 'med_f',
+            start: 0,
+            sourceIn: 0,
+            placement: 'main',
+            muteOriginal: false,
+          },
+        ],
+        'place',
+      )
+    api.analysis.run.mockImplementation(async (a: { id: string }) => ({
+      mediaId: a.id,
+      silences: [],
+      retakes: [],
+      createdAt: '',
+      suggestions: [
+        {
+          id: 'c1',
+          mediaId: a.id,
+          sourceStart: 0,
+          sourceEnd: 0.5,
+          reason: 'dead-air-start',
+          confidence: 0.9,
+        },
+        {
+          id: 'c2',
+          mediaId: a.id,
+          sourceStart: 3,
+          sourceEnd: 3.4,
+          reason: 'filler',
+          confidence: 0.9,
+          note: '"um" before the joke',
+        },
+      ],
+    }))
+    const { useSuggestedCuts } = await import('./useSuggestedCuts')
+    useSuggestedCuts.getState().clear()
+
+    render(<AiChat />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Suggested cuts' }))
+    fireEvent.click(screen.getByRole('button', { name: /Find cuts/ }))
+    await screen.findByText('"um" before the joke')
+    expect(screen.getByRole('tab', { name: 'Suggested cuts · 2' })).toBeTruthy()
+
+    fireEvent.click(screen.getByLabelText(/Cut Dead air at the start/))
+    fireEvent.click(screen.getByRole('button', { name: /Cut 1 \(0\.4s\)/ }))
+    await screen.findByText(/1 suggested cut, 0\.4s shorter/)
+    const main = useEditor.getState().project.tracks.find((t) => t.main)!
+    expect(main.clips.reduce((n, c) => n + c.duration, 0)).toBeCloseTo(9.6, 5)
+  })
+})

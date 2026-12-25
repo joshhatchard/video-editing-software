@@ -5,7 +5,9 @@ import { api } from '../../lib/api'
 import { useEditor } from '../../store/editor'
 import { AiSettingsPanel } from './AiSettingsPanel'
 import { ReviewList } from './ReviewList'
+import { SuggestedCuts } from './SuggestedCuts'
 import { PRESETS, useAiChat } from './useAiChat'
+import { useSuggestedCuts } from './useSuggestedCuts'
 
 /**
  * The AI editor panel: one-click Auto edit, preset buttons, a chat with the AI, and for every AI turn
@@ -30,6 +32,8 @@ export function AiChat() {
   } = useAiChat()
   const [draft, setDraft] = useState('')
   const [showSettings, setShowSettings] = useState(false)
+  const [tab, setTab] = useState<'chat' | 'cuts'>('chat')
+  const cutCount = useSuggestedCuts((s) => s.suggestions.length)
   const listRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -85,92 +89,118 @@ export function AiChat() {
         </p>
       )}
 
-      <label className="block">
-        <span className="sr-only">Your caption</span>
-        <input
-          className="w-full rounded-md border border-line bg-bg px-2 py-1.5 text-sm placeholder:text-muted"
-          placeholder="Your caption (the headline on top)"
-          value={project.brief}
-          onChange={(e) => {
-            const brief = e.target.value
-            useEditor.setState((s) => ({ project: { ...s.project, brief }, dirty: true }))
-          }}
-        />
-      </label>
-
-      <Button
-        className="h-10 bg-gradient-to-r from-accent to-accent-2 text-white hover:opacity-90"
-        onClick={() => runPreset('auto')}
-        disabled={busy}
-        title="Cuts mistakes and pauses, adds captions, your headline and meme cutaways"
-      >
-        <Sparkles size={16} /> Auto edit
-      </Button>
-      <div className="flex flex-wrap gap-1">
-        {PRESETS.map((p) => (
-          <Button
-            key={p.id}
-            variant="outline"
-            size="sm"
-            className="text-xs"
-            title={p.hint}
-            disabled={busy}
-            onClick={() => runPreset(p.id)}
+      <div className="flex gap-1 border-b border-line text-xs" role="tablist">
+        {(
+          [
+            ['chat', 'Chat'],
+            ['cuts', cutCount ? `Suggested cuts · ${cutCount}` : 'Suggested cuts'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            className={`-mb-px border-b-2 px-2 py-1 ${tab === id ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg'}`}
+            onClick={() => setTab(id)}
           >
-            {p.label}
-          </Button>
+            {label}
+          </button>
         ))}
       </div>
 
-      <div ref={listRef} className="min-h-0 flex-1 space-y-2 overflow-auto text-sm" aria-live="polite">
-        {chat.length === 0 ? (
-          <p className="text-muted">
-            Drop your footage in, write your caption, then press Auto edit. Or tell me what to change.
-          </p>
-        ) : (
-          chat.map((m) =>
-            m.role === 'user' ? (
-              <div key={m.id} className="ml-6 rounded-lg bg-accent/20 px-2.5 py-1.5">
-                {m.text}
-              </div>
+      {tab === 'cuts' ? (
+        <SuggestedCuts />
+      ) : (
+        <>
+          <label className="block">
+            <span className="sr-only">Your caption</span>
+            <input
+              className="w-full rounded-md border border-line bg-bg px-2 py-1.5 text-sm placeholder:text-muted"
+              placeholder="Your caption (the headline on top)"
+              value={project.brief}
+              onChange={(e) => {
+                const brief = e.target.value
+                useEditor.setState((s) => ({ project: { ...s.project, brief }, dirty: true }))
+              }}
+            />
+          </label>
+
+          <Button
+            className="h-10 bg-gradient-to-r from-accent to-accent-2 text-white hover:opacity-90"
+            onClick={() => runPreset('auto')}
+            disabled={busy}
+            title="Cuts mistakes and pauses, adds captions, your headline and meme cutaways"
+          >
+            <Sparkles size={16} /> Auto edit
+          </Button>
+          <div className="flex flex-wrap gap-1">
+            {PRESETS.map((p) => (
+              <Button
+                key={p.id}
+                variant="outline"
+                size="sm"
+                className="text-xs"
+                title={p.hint}
+                disabled={busy}
+                onClick={() => runPreset(p.id)}
+              >
+                {p.label}
+              </Button>
+            ))}
+          </div>
+
+          <div ref={listRef} className="min-h-0 flex-1 space-y-2 overflow-auto text-sm" aria-live="polite">
+            {chat.length === 0 ? (
+              <p className="text-muted">
+                Drop your footage in, write your caption, then press Auto edit. Or tell me what to change.
+              </p>
             ) : (
-              <div key={m.id} className="mr-2">
-                <p className={errors[m.id] ? 'text-amber-300' : ''}>{m.text}</p>
-                {turns[m.id] && (
-                  <ReviewList turn={turns[m.id]!} project={project} onUndo={() => undo(m.id)} />
-                )}
+              chat.map((m) =>
+                m.role === 'user' ? (
+                  <div key={m.id} className="ml-6 rounded-lg bg-accent/20 px-2.5 py-1.5">
+                    {m.text}
+                  </div>
+                ) : (
+                  <div key={m.id} className="mr-2">
+                    <p className={errors[m.id] ? 'text-amber-300' : ''}>{m.text}</p>
+                    {turns[m.id] && (
+                      <ReviewList turn={turns[m.id]!} project={project} onUndo={() => undo(m.id)} />
+                    )}
+                  </div>
+                ),
+              )
+            )}
+            {busy && (
+              <div className="flex items-center gap-2 text-xs text-muted" data-testid="ai-status">
+                <Loader2 size={13} className="animate-spin" />
+                <span className="min-w-0 flex-1 truncate">
+                  {status}
+                  {written > 0 && ` (${written} characters)`}
+                </span>
+                <Button variant="ghost" size="sm" onClick={() => void cancel()} aria-label="Stop">
+                  <Square size={11} /> Stop
+                </Button>
               </div>
-            ),
-          )
-        )}
-        {busy && (
-          <div className="flex items-center gap-2 text-xs text-muted" data-testid="ai-status">
-            <Loader2 size={13} className="animate-spin" />
-            <span className="min-w-0 flex-1 truncate">
-              {status}
-              {written > 0 && ` (${written} characters)`}
-            </span>
-            <Button variant="ghost" size="sm" onClick={() => void cancel()} aria-label="Stop">
-              <Square size={11} /> Stop
+            )}
+          </div>
+
+          <div className="flex items-end gap-1">
+            <textarea
+              className="max-h-28 min-h-9 flex-1 resize-none rounded-md border border-line bg-bg px-2 py-1.5 text-sm placeholder:text-muted"
+              rows={1}
+              placeholder="Tell the AI what to change…"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={onKey}
+              disabled={busy}
+            />
+            <Button size="icon" onClick={submit} disabled={busy || !draft.trim()} aria-label="Send">
+              <Send size={15} />
             </Button>
           </div>
-        )}
-      </div>
-
-      <div className="flex items-end gap-1">
-        <textarea
-          className="max-h-28 min-h-9 flex-1 resize-none rounded-md border border-line bg-bg px-2 py-1.5 text-sm placeholder:text-muted"
-          rows={1}
-          placeholder="Tell the AI what to change…"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={onKey}
-          disabled={busy}
-        />
-        <Button size="icon" onClick={submit} disabled={busy || !draft.trim()} aria-label="Send">
-          <Send size={15} />
-        </Button>
-      </div>
+        </>
+      )}
     </div>
   )
 }
