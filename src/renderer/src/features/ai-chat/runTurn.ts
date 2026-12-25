@@ -137,12 +137,15 @@ export function footagePlacementOps(p: Project): EditOp[] {
 }
 
 /** Footage the AI should hear: on the main track, or not yet placed. */
-function spokenFootage(p: Project): MediaAsset[] {
+export function spokenFootage(p: Project): MediaAsset[] {
   const onMain = new Set(mainTrack(p)?.clips.flatMap((c) => (c.type === 'media' ? [c.mediaId] : [])) ?? [])
   return p.media.filter((m) => m.hasAudio && m.kind === 'video' && (onMain.has(m.id) || m.role === 'footage'))
 }
 
-async function transcribeMissing(deps: TurnDeps): Promise<void> {
+/** Transcribe spoken footage that has no transcript yet; cached on the project, failures only skip a file. */
+export async function transcribeMissing(
+  deps: Pick<TurnDeps, 'api' | 'getProject' | 'patchQuietly' | 'onStatus'>,
+): Promise<void> {
   for (const asset of spokenFootage(deps.getProject())) {
     if (deps.getProject().transcripts[asset.id]) continue
     deps.onStatus(`Listening to ${asset.name}…`)

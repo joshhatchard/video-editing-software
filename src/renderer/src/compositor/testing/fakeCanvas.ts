@@ -10,7 +10,7 @@ interface State {
   globalAlpha: number
   filter: string
   globalCompositeOperation: string
-  fillStyle: string
+  fillStyle: unknown
   strokeStyle: string
   font: string
   lineWidth: number
@@ -30,7 +30,7 @@ export interface DrawOp {
   alpha: number
   filter: string
   composite: string
-  fillStyle: string
+  fillStyle: unknown
   strokeStyle: string
   font: string
   lineWidth: number
@@ -154,7 +154,21 @@ export class FakeContext {
   moveTo() {}
   lineTo() {}
   arcTo() {}
-  rect() {}
+  arc() {}
+  rect(...args: number[]) {
+    this.log('rect', args)
+  }
+  clip() {
+    this.log('clip', [])
+  }
+  createLinearGradient(...args: number[]) {
+    const stops: [number, string][] = []
+    return { kind: 'linear', args, stops, addColorStop: (o: number, c: string) => stops.push([o, c]) }
+  }
+  createRadialGradient(...args: number[]) {
+    const stops: [number, string][] = []
+    return { kind: 'radial', args, stops, addColorStop: (o: number, c: string) => stops.push([o, c]) }
+  }
   fill() {
     this.log('fill', [])
   }

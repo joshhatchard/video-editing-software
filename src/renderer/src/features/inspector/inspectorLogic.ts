@@ -154,6 +154,12 @@ export const TRANSITION_LABEL: Record<TransitionType, string> = {
   slide: 'Slide',
   shake: 'Shake',
   glitch: 'Glitch',
+  spin: 'Spin',
+  iris: 'Iris',
+  lightLeak: 'Light leak',
+  stretch: 'Stretch',
+  blurDissolve: 'Blur dissolve',
+  split: 'Split',
 }
 
 export const ANIMATION_LABEL: Record<TextAnimation, string> = {
@@ -162,6 +168,9 @@ export const ANIMATION_LABEL: Record<TextAnimation, string> = {
   fade: 'Fade',
   slideUp: 'Slide up',
   typewriter: 'Typewriter',
+  bounce: 'Bounce',
+  karaoke: 'Karaoke',
+  emojiPop: 'Emoji pop',
 }
 
 /** Effects that cover the whole clip rather than a beat. */

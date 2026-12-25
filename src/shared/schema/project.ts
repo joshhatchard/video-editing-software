@@ -61,6 +61,12 @@ export const TransitionType = z.enum([
   'slide',
   'shake',
   'glitch',
+  'spin', // A spins away while zooming, B spins in
+  'iris', // B opens from a growing circle in the middle
+  'lightLeak', // crossfade under a warm light sweep
+  'stretch', // A stretches out sideways, B snaps back with a little overshoot
+  'blurDissolve', // crossfade through a heavy blur
+  'split', // A splits down the middle and slides apart to reveal B
 ])
 export type TransitionType = z.infer<typeof TransitionType>
 
@@ -149,7 +155,21 @@ export const MediaClip = ClipBase.extend({
 })
 export type MediaClip = z.infer<typeof MediaClip>
 
-export const TextAnimation = z.enum(['none', 'pop', 'fade', 'slideUp', 'typewriter'])
+/**
+ * - `bounce`: drops in from above and bounces to rest.
+ * - `karaoke`: colour fills along the words as they are spoken (captions) or across the clip (text).
+ * - `emojiPop`: big springy pop with a tilt; on captions, emoji words land with an extra pop.
+ */
+export const TextAnimation = z.enum([
+  'none',
+  'pop',
+  'fade',
+  'slideUp',
+  'typewriter',
+  'bounce',
+  'karaoke',
+  'emojiPop',
+])
 export type TextAnimation = z.infer<typeof TextAnimation>
 
 /** On-screen text. `role: 'headline'` is the whole-sentence caption pinned at the top of a reel. */
