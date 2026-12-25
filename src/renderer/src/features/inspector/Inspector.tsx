@@ -28,9 +28,11 @@ import {
   neighbours,
   newEffect,
   presetPatch,
-  setMediaFields,
-  setTextAnimation,
-  setTransform,
+  mediaFieldOps,
+  SPEED_MAX,
+  SPEED_MIN,
+  textAnimationOps,
+  transformOps,
   singleSelection,
   TEXT_PRESETS,
   TRANSITION_LABEL,
@@ -47,14 +49,7 @@ function useEdits() {
     const bad = result.results.find((r) => !r.ok)
     setError(bad ? (bad.error ?? `Couldn't ${bad.op}`) : null)
   }
-  /** For fields the edit list has no op for yet (see inspectorLogic). */
-  const change = (fn: (p: Project) => Project, label: string) => {
-    const { project, replace } = useEditor.getState()
-    const next = fn(project)
-    if (next !== project) replace(next, label)
-    setError(null)
-  }
-  return { error, edit, change }
+  return { error, edit }
 }
 
 /** WS8 owns this folder (clip, text, caption, transition properties). */
@@ -103,7 +98,6 @@ function MediaClipPanel({
   track,
   clip,
   edit,
-  change,
 }: Edits & { project: Project; track: Track; clip: MediaClip }) {
   const asset = project.media.find((m) => m.id === clip.mediaId)
   const visual = track.kind === 'video' && asset?.kind !== 'audio'
@@ -124,8 +118,8 @@ function MediaClipPanel({
         <Slider
           label="Speed"
           value={clip.speed}
-          min={0.25}
-          max={4}
+          min={SPEED_MIN}
+          max={SPEED_MAX}
           step={0.05}
           format={(v) => `${v.toFixed(2)}x`}
           onCommit={(speed) => props({ speed }, 'Change speed')}
@@ -164,10 +158,7 @@ function MediaClipPanel({
                 label="Duck others"
                 checked={clip.ducking}
                 onChange={(ducking) =>
-                  change(
-                    (p) => setMediaFields(p, clip.id, { ducking }),
-                    ducking ? 'Duck other audio' : 'Stop ducking',
-                  )
+                  edit(mediaFieldOps(clip, { ducking }), ducking ? 'Duck other audio' : 'Stop ducking')
                 }
               />
             )}
@@ -184,7 +175,7 @@ function MediaClipPanel({
               { value: 'cover', label: 'Fill frame' },
               { value: 'contain', label: 'Show all' },
             ]}
-            onChange={(fit) => change((p) => setMediaFields(p, clip.id, { fit }), 'Change fit')}
+            onChange={(fit) => edit(mediaFieldOps(clip, { fit }), 'Change fit')}
           />
           <Slider
             label="Scale"
@@ -193,7 +184,7 @@ function MediaClipPanel({
             max={3}
             step={0.01}
             format={pct}
-            onCommit={(scale) => change((p) => setTransform(p, clip.id, { scale }), 'Scale clip')}
+            onCommit={(scale) => edit(transformOps(clip, { scale }), 'Scale clip')}
           />
           <Slider
             label="Left/right"
@@ -202,7 +193,7 @@ function MediaClipPanel({
             max={1}
             step={0.01}
             format={pct}
-            onCommit={(x) => change((p) => setTransform(p, clip.id, { x }), 'Move clip')}
+            onCommit={(x) => edit(transformOps(clip, { x }), 'Move clip')}
           />
           <Slider
             label="Up/down"
@@ -211,7 +202,7 @@ function MediaClipPanel({
             max={1}
             step={0.01}
             format={pct}
-            onCommit={(y) => change((p) => setTransform(p, clip.id, { y }), 'Move clip')}
+            onCommit={(y) => edit(transformOps(clip, { y }), 'Move clip')}
           />
           <Slider
             label="Rotation"
@@ -220,7 +211,7 @@ function MediaClipPanel({
             max={180}
             step={1}
             format={(v) => `${Math.round(v)}°`}
-            onCommit={(rotation) => change((p) => setTransform(p, clip.id, { rotation }), 'Rotate clip')}
+            onCommit={(rotation) => edit(transformOps(clip, { rotation }), 'Rotate clip')}
           />
           <Slider
             label="Opacity"
@@ -229,7 +220,7 @@ function MediaClipPanel({
             max={1}
             step={0.01}
             format={pct}
-            onCommit={(opacity) => change((p) => setTransform(p, clip.id, { opacity }), 'Change opacity')}
+            onCommit={(opacity) => edit(transformOps(clip, { opacity }), 'Change opacity')}
           />
         </Section>
       )}
@@ -363,7 +354,7 @@ function TransitionRow({
   )
 }
 
-function TextClipPanel({ clip, edit, change }: Edits & { clip: TextClip }) {
+function TextClipPanel({ clip, edit }: Edits & { clip: TextClip }) {
   const style = fullStyle(clip.style)
   const setStyle = (patch: Partial<typeof style>, label: string) =>
     edit([{ op: 'updateText', clipId: clip.id, style: patch }], label)
@@ -488,23 +479,19 @@ function TextClipPanel({ clip, edit, change }: Edits & { clip: TextClip }) {
           max={1}
           step={0.01}
           format={pct}
-          onCommit={(y) => change((p) => setTransform(p, clip.id, { y }), 'Move text')}
+          onCommit={(y) => edit(transformOps(clip, { y }), 'Move text')}
         />
         <Select
           label="Comes in"
           value={clip.animationIn}
           options={animOptions}
-          onChange={(animationIn) =>
-            change((p) => setTextAnimation(p, clip.id, { animationIn }), 'Text animation')
-          }
+          onChange={(animationIn) => edit(textAnimationOps(clip, { animationIn }), 'Text animation')}
         />
         <Select
           label="Goes out"
           value={clip.animationOut}
           options={animOptions}
-          onChange={(animationOut) =>
-            change((p) => setTextAnimation(p, clip.id, { animationOut }), 'Text animation')
-          }
+          onChange={(animationOut) => edit(textAnimationOps(clip, { animationOut }), 'Text animation')}
         />
       </Section>
     </>
