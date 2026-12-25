@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeMediaClip, fakeProject } from '@shared/engine/testing'
 import { useEditor } from '../../store/editor'
-import { HEADER_W } from './layout'
+import { HEADER_W, RULER_H } from './layout'
 import { Timeline } from './Timeline'
 import { useTimelineUi } from './uiState'
 
@@ -151,5 +151,52 @@ describe('<Timeline>', () => {
     act(() => useEditor.getState().select(['a']))
     fireEvent.click(screen.getByRole('button', { name: 'Ripple delete (Shift+Delete)' }))
     expect(mainClips().map((c) => `${c.id}@${c.start}`)).toEqual(['b@5'])
+  })
+
+  it('box-selects clips by dragging on empty space', () => {
+    render(<Timeline />)
+    const lane = clip('a').parentElement!
+    const y = RULER_H + 20
+    fireEvent.pointerDown(lane, { button: 0, clientX: HEADER_W + 4.5 * 80, clientY: y })
+    fireEvent.pointerMove(window, { clientX: HEADER_W + 8 * 80, clientY: y + 5 })
+    expect(screen.getByTestId('selection-box')).toBeTruthy()
+    expect(useEditor.getState().selectedClipIds).toEqual(['a'])
+    fireEvent.pointerMove(window, { clientX: HEADER_W + 11 * 80, clientY: y + 5 })
+    fireEvent.pointerUp(window, { clientX: HEADER_W + 11 * 80, clientY: y + 5 })
+    expect(useEditor.getState().selectedClipIds).toEqual(['a', 'b'])
+    expect(screen.queryByTestId('selection-box')).toBeNull()
+  })
+
+  it('a click on empty space clears the selection and moves the playhead', () => {
+    render(<Timeline />)
+    act(() => useEditor.getState().select(['a']))
+    const lane = clip('a').parentElement!
+    fireEvent.pointerDown(lane, { button: 0, clientX: HEADER_W + 7 * 80, clientY: RULER_H + 10 })
+    fireEvent.pointerUp(window, { clientX: HEADER_W + 7 * 80, clientY: RULER_H + 10 })
+    expect(useEditor.getState().selectedClipIds).toEqual([])
+    expect(useEditor.getState().time).toBe(7)
+  })
+
+  it('ripple trims with Shift held on an edge', () => {
+    act(() => useEditor.getState().apply([{ op: 'moveClip', clipId: 'b', start: 5 }], 'Move'))
+    render(<Timeline />)
+    const handle = clip('a').querySelector('[data-testid="trim-end"]')!
+    fireEvent.pointerDown(handle, { button: 0, clientX: 400, shiftKey: true })
+    fireEvent.pointerMove(window, { clientX: 360, shiftKey: true })
+    fireEvent.pointerMove(window, { clientX: 320, shiftKey: true })
+    fireEvent.pointerUp(window, { clientX: 320, shiftKey: true })
+    expect(mainClips().map((c) => `${c.id}@${c.start}+${c.duration}`)).toEqual(['a@0+4', 'b@4+5'])
+  })
+
+  it('moves a clip onto another track of the same kind', () => {
+    render(<Timeline />)
+    const cutaways = useEditor.getState().project.tracks[1]!.id
+    drag(clip('b'), 900, 900, RULER_H + 30)
+    fireEvent.pointerDown(clip('b'), { button: 0, clientX: 900, clientY: RULER_H + 30 })
+    fireEvent.pointerMove(window, { clientX: 905, clientY: RULER_H + 60 + 20 })
+    fireEvent.pointerUp(window, { clientX: 905, clientY: RULER_H + 60 + 20 })
+    const project = useEditor.getState().project
+    expect(project.tracks[1]!.clips.map((c) => c.id)).toEqual(['b'])
+    expect(project.tracks[1]!.id).toBe(cutaways)
   })
 })

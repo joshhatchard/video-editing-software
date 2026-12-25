@@ -174,7 +174,11 @@ export interface TrimPlan {
   ok: boolean
   start: number
   duration: number
+  /** Source in point after the trim (media clips). */
+  sourceIn?: number
   ops: EditOp[]
+  /** Later clips that move with a ripple trim (for the drag ghost). */
+  shifts?: Placement[]
 }
 
 /** Drag one edge of a clip to `proposed` (timeline seconds), clamped to `trimBounds`. */
@@ -196,6 +200,82 @@ export function planTrim(project: Project, clipId: string, edge: Edge, proposed:
   if (Math.abs(duration - clip.duration) < EPS)
     return { ok: true, start: clip.start, duration: clip.duration, ops: [] }
   return { ok: true, start: clip.start, duration, ops: [{ op: 'trimClip', clipId, duration }] }
+}
+
+/**
+ * Ripple trim: the clip keeps its start, and every later clip on the track moves by the same amount,
+ * so no gap opens and nothing overlaps. Dragging the start edge removes (or brings back) the head of
+ * the clip; dragging the end edge changes its tail. `proposed` is the timeline time of the dragged edge.
+ */
+export function planRippleTrim(project: Project, clipId: string, edge: Edge, proposed: number): TrimPlan {
+  const hit = findClip(project, clipId)
+  if (!hit || hit.track.locked) return { ok: false, start: 0, duration: 0, ops: [] }
+  const { clip, track } = hit
+  const fps = project.settings.fps
+  const frame = 1 / fps
+  const asset = clip.type === 'media' ? project.media.find((m) => m.id === clip.mediaId) : undefined
+  const finite = !!asset && asset.kind !== 'image' && asset.duration > 0
+  const t = snapToFrame(proposed, fps)
+  const oldEnd = clipEnd(clip)
+
+  let duration: number
+  let sourceIn = clip.type === 'media' ? clip.sourceIn : undefined
+  if (edge === 'end') {
+    let max = Infinity
+    if (clip.type === 'media' && finite && asset) max = (asset.duration - clip.sourceIn) / clip.speed
+    duration = Math.min(max, Math.max(frame, t - clip.start))
+  } else {
+    // How much of the head to remove (negative brings source back).
+    const minDelta = clip.type === 'media' && finite ? -clip.sourceIn / clip.speed : -Infinity
+    const delta = Math.min(clip.duration - frame, Math.max(minDelta, t - clip.start))
+    duration = clip.duration - delta
+    if (clip.type === 'media') sourceIn = Math.max(0, clip.sourceIn + delta * clip.speed)
+  }
+  const shift = clip.start + duration - oldEnd
+  if (Math.abs(shift) < EPS)
+    return { ok: true, start: clip.start, duration: clip.duration, sourceIn, ops: [] }
+
+  const later = track.clips
+    .filter((c) => c.id !== clipId && c.start >= oldEnd - EPS)
+    .sort((a, b) => a.start - b.start)
+  const shifts = later.map((c) => ({ clipId: c.id, trackId: track.id, start: Math.max(0, c.start + shift) }))
+  const trim: EditOp =
+    edge === 'end'
+      ? { op: 'trimClip', clipId, duration }
+      : clip.type === 'media'
+        ? { op: 'trimClip', clipId, duration, sourceIn }
+        : { op: 'trimClip', clipId, duration }
+  // Growing: make room first (rightmost first). Shrinking: trim first, then close up (leftmost first).
+  const moves: EditOp[] = (shift > 0 ? [...shifts].reverse() : shifts).map((s) => ({
+    op: 'moveClip',
+    clipId: s.clipId,
+    start: s.start,
+  }))
+  return {
+    ok: true,
+    start: clip.start,
+    duration,
+    sourceIn,
+    shifts,
+    ops: shift > 0 ? [...moves, trim] : [trim, ...moves],
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Box selection
+// ---------------------------------------------------------------------------
+
+/** Clips on `trackIds` (unlocked) that overlap the time range [t0, t1]. */
+export function clipsInBox(project: Project, trackIds: string[], t0: number, t1: number): string[] {
+  const lo = Math.min(t0, t1)
+  const hi = Math.max(t0, t1)
+  const want = new Set(trackIds)
+  const out: string[] = []
+  for (const t of project.tracks) {
+    if (!want.has(t.id) || t.locked) continue
+    for (const c of t.clips) if (c.start < hi && clipEnd(c) > lo) out.push(c.id)
+  }
+  return out
 }
 
 // ---------------------------------------------------------------------------
