@@ -5,6 +5,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
+if (process.env.ELECTRON_SKIP_BINARY_DOWNLOAD === '1') process.exit(0)
+
 const dir = join(import.meta.dirname, '..', 'node_modules', 'electron')
 if (!existsSync(join(dir, 'install.js'))) process.exit(0) // production install without devDependencies
 
