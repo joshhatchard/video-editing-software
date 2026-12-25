@@ -248,7 +248,7 @@ function applyOp(p: P, op: EditOp): void {
       )
     // Owned by the engine workstream (WS1); see docs/WORKSTREAMS.md.
     case 'setCaptions':
-    case 'setKeyframes':
+    case 'setTrackProps':
       throw new NotImplementedError(op.op)
     default: {
       const never: never = op

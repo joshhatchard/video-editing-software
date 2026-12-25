@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { Id, Seconds } from './common'
 import { CutReason } from './analysis'
 import { AspectPreset, CaptionMode, Effect, Keyframes, TextAnimation, TransitionType } from './project'
-import { TextStyle } from './style'
+import { TextStylePatch, TransformPatch } from './style'
 
 /**
  * The edit list is the ONE contract between the AI and the app. The AI never touches project JSON
@@ -51,6 +51,26 @@ export const EditOp = z.discriminatedUnion('op', [
     fadeIn: Seconds.optional(),
     fadeOut: Seconds.optional(),
     label: z.string().optional(),
+    /** Media clips: fill the frame (crop) or show the whole picture. */
+    fit: z.enum(['cover', 'contain']).optional(),
+    /** Media clips: lower other audio (music) while this clip plays. */
+    ducking: z.boolean().optional(),
+    /** Media and text clips: fields given replace those of the static transform; others are kept. Keyframed properties still win while animated. */
+    transform: TransformPatch.optional(),
+    /** Text clips only. */
+    animationIn: TextAnimation.optional(),
+    animationOut: TextAnimation.optional(),
+    reason,
+  }),
+  /** Track switches and level. `volume` scales every clip on the track. */
+  z.object({
+    op: z.literal('setTrackProps'),
+    trackId: Id,
+    name: z.string().min(1).optional(),
+    muted: z.boolean().optional(),
+    hidden: z.boolean().optional(),
+    locked: z.boolean().optional(),
+    volume: z.number().min(0).max(4).optional(),
     reason,
   }),
   /** Put a media asset (or library clip) on the timeline. With `overlay` it goes on a video track above the main one (meme cutaways). */
@@ -89,7 +109,7 @@ export const EditOp = z.discriminatedUnion('op', [
     start: Seconds,
     duration: z.number().positive(),
     role: z.enum(['headline', 'text', 'title']).default('text'),
-    style: TextStyle.partial().optional(),
+    style: TextStylePatch.optional(),
     y: z.number().min(0).max(1).optional(),
     animationIn: TextAnimation.optional(),
     reason,
@@ -98,7 +118,7 @@ export const EditOp = z.discriminatedUnion('op', [
     op: z.literal('updateText'),
     clipId: Id,
     text: z.string().optional(),
-    style: TextStyle.partial().optional(),
+    style: TextStylePatch.optional(),
     reason,
   }),
   /** Turn captions on/off or switch style. Cues are (re)built from transcripts by the engine. */
@@ -106,7 +126,7 @@ export const EditOp = z.discriminatedUnion('op', [
     op: z.literal('setCaptions'),
     enabled: z.boolean(),
     mode: CaptionMode.optional(),
-    style: TextStyle.partial().optional(),
+    style: TextStylePatch.optional(),
     highlightColor: z.string().optional(),
     y: z.number().min(0).max(1).optional(),
     reason,
