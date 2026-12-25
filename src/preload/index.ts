@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { channel, IPC_CHANNELS, IPC_EVENTS, type Api } from '../shared/ipc'
 
 /** Builds window.api generically from the channel table, so new methods need no preload edits. */
@@ -17,5 +17,6 @@ for (const [name, ch] of Object.entries(IPC_EVENTS)) {
   }
 }
 api.on = on
+api.files = { pathFor: (file: File) => webUtils.getPathForFile(file) }
 
 contextBridge.exposeInMainWorld('api', api as unknown as Api)

@@ -24,6 +24,7 @@
     "fixtures": "node scripts/make-fixtures.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
     "class-variance-authority": "^0.7.1",
