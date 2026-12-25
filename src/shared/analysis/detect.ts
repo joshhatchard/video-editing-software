@@ -61,6 +61,8 @@ const SOMETIMES_GRAMMATICAL = new Set(['that', 'had', 'is', 'do'])
 const PHRASE_PAUSE = 0.25
 /** Pause that ends a spoken line (seconds). */
 const LINE_PAUSE = 0.6
+/** Least room kept after a word's transcript end time before a silence cut (seconds). */
+const TAIL_GUARD = 0.08
 
 export type DetectCtx = { mediaId: string; makeId?: () => string }
 
@@ -169,7 +171,7 @@ export function findVoicedGaps(
 ): CutSuggestion[] {
   const c: DetectCtx = { mediaId: t.mediaId, makeId: ctx?.makeId }
   const minGap = ctx?.minGap ?? 0.4
-  const minVoiced = ctx?.minVoiced ?? 0.3
+  const minVoiced = ctx?.minVoiced ?? 0.2
   const words = t.words
   const out: CutSuggestion[] = []
   for (let i = 0; i + 1 < words.length; i++) {
@@ -248,7 +250,12 @@ export function findStutters(t: Transcript, s: AnalysisSettings, ctx?: Partial<D
         reps++
       }
       if (reps < 2) continue
-      const removeTo = i + (reps - 1) * n
+      let removeTo = i + (reps - 1) * n
+      // "th- th- that": the last repeat is itself the cut-off start of the next word, so it goes too.
+      const lastRep = words[removeTo]!
+      const after = keys[removeTo + n]
+      if (n === 1 && isCutOff(lastRep.text) && after && after.length > key.length && after.startsWith(key))
+        removeTo += 1
       const lowConf = n === 1 && SOMETIMES_GRAMMATICAL.has(chunk[0]!)
       const confidence = lowConf ? 0.5 : n === 1 ? 0.8 : 0.75
       out.push(
@@ -260,7 +267,7 @@ export function findStutters(t: Transcript, s: AnalysisSettings, ctx?: Partial<D
           `stutter: "${chunk.join(' ')}" said ${reps} times, kept the last`,
         ),
       )
-      i = removeTo + n
+      i = removeTo === i + (reps - 1) * n ? removeTo + n : removeTo
       found = true
       break
     }
@@ -523,9 +530,12 @@ export function silencesToCuts(
 ): CutSuggestion[] {
   const c: DetectCtx = { mediaId, makeId: opts.makeId }
   const edge = 0.05
+  // Word endings (a released "t", a trailing "s") are quieter than onsets and transcript end times run
+  // early, so keep a little more after each word than before it.
+  const tail = Math.max(s.padding, TAIL_GUARD)
   const protect = (opts.words ?? []).map((w) => ({
     start: w.start - s.padding,
-    end: w.end + s.padding,
+    end: w.end + tail,
   }))
   const out: CutSuggestion[] = []
   for (const sil of unionRanges(silences)) {
@@ -651,9 +661,8 @@ function combine(group: CutSuggestion[]): CutSuggestion {
   const lead = [...group].sort(
     (a, b) => REASON_PRIORITY.indexOf(a.reason) - REASON_PRIORITY.indexOf(b.reason) || len(b) - len(a),
   )[0]!
-  const totalLen = group.reduce((sum, g) => sum + len(g), 0)
-  const confidence =
-    totalLen > 0 ? group.reduce((sum, g) => sum + g.confidence * len(g), 0) / totalLen : lead.confidence
+  // A sure cut stays sure when an unsure neighbour (a voiced gap, a short pause) joins it.
+  const confidence = Math.max(...group.map((g) => g.confidence))
   const notes = [lead, ...group.filter((g) => g !== lead)].map((g) => g.note).filter((n): n is string => !!n)
   const note = [...new Set(notes)].join('; ')
   return {
