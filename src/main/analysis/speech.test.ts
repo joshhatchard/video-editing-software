@@ -34,6 +34,9 @@ const ROOMS = [
   { noiseDb: -48, jitter: 0.08, voice: 'en-gb', wpm: 190, wordGap: 0.04 },
   { noiseDb: -40, jitter: 0.05, voice: 'en-us+f3', wpm: 210, wordGap: 0.03 },
   { noiseDb: -34, jitter: 0.05, voice: 'en-us+m3', wpm: 160, wordGap: 0.08 },
+  // Whisper-style timings: words touch, each running on through the pause after it.
+  { noiseDb: -50, jitter: 0.05, voice: 'en-us', wpm: 180, wordGap: 0.05, contiguous: true },
+  { noiseDb: -40, jitter: 0.05, voice: 'en-gb+f3', wpm: 200, wordGap: 0.04, contiguous: true },
 ]
 
 /** Words each preset may leave in on purpose: gentle skips the unsure asides, nobody catches every unheard "um". */
@@ -55,7 +58,7 @@ describe.skipIf(!ready)('auto-cut on generated speech', () => {
 
   for (const [name, text] of Object.entries(SCRIPTS)) {
     ROOMS.forEach((room, ri) => {
-      it(`${name}, room ${ri} (noise ${room.noiseDb} dB, timing error ±${room.jitter}s)`, async () => {
+      it(`${name}, room ${ri} (noise ${room.noiseDb} dB, timing error ±${room.jitter}s${room.contiguous ? ', words touch' : ''})`, async () => {
         const fx = buildSpeech(ffmpeg!, dir, `${name}-${ri}`, script(text), {
           ...room,
           seed: ri + 3,

@@ -20,6 +20,7 @@ import {
   wordGapSilences,
 } from './detect'
 import { snapCutsToQuiet, type Envelope } from './energy'
+import { fitWordsToAudio } from './fit'
 import { round, unionRanges } from './ranges'
 
 export type AnalyzeInput = {
@@ -53,10 +54,17 @@ export function analyze(input: AnalyzeInput): AnalysisResult {
   const s = resolveSettings(input.settings)
   const { mediaId, duration, transcript } = input
   const ctx = { mediaId, makeId: input.makeId }
-  const t = transcript && transcript.words.length ? { ...transcript, mediaId } : null
-  const words = t?.words ?? []
-
   const measured = input.silences ? unionRanges(input.silences) : null
+  // Word timings from the transcriber can run through pauses; line them up with the measured audio.
+  const t =
+    transcript && transcript.words.length
+      ? {
+          ...transcript,
+          mediaId,
+          words: measured ? fitWordsToAudio(transcript.words, measured) : transcript.words,
+        }
+      : null
+  const words = t?.words ?? []
   const silences = measured ?? (t ? wordGapSilences(t, Math.min(0.2, s.minSilence), duration) : [])
 
   const all: CutSuggestion[] = []

@@ -128,6 +128,8 @@ export function buildSpeech(
     wpm?: number
     /** Max transcript timing error (seconds), as a real transcriber has. */
     jitter?: number
+    /** Whisper-style: each transcribed word runs on until the next one starts (pauses absorbed). */
+    contiguous?: boolean
     seed?: number
     mediaId?: string
   } = {},
@@ -178,6 +180,10 @@ export function buildSpeech(
       const end = Math.max(start + 0.05, Math.round((w.end + j()) * 1000) / 1000)
       return { text: w.text, start, end, confidence: 0.9 }
     })
+  if (opts.contiguous) {
+    for (let i = 0; i + 1 < words.length; i++)
+      words[i]!.end = Math.max(words[i]!.start + 0.05, words[i + 1]!.start)
+  }
   return {
     wavPath,
     duration,
