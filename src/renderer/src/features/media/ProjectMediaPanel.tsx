@@ -66,16 +66,18 @@ export function ProjectMediaPanel() {
       onDrop={(e) => void onDrop(e)}
       data-testid="project-media"
     >
-      <div className="grid grid-cols-3 gap-1">
+      <div className="@container grid grid-cols-3 gap-1">
         {IMPORTS.map(({ role, label, title, icon: Icon }) => (
           <Button
             key={role}
             variant="outline"
             size="sm"
+            className="min-w-0 px-1.5"
+            title={title}
             disabled={busy}
             onClick={() => void pickAndImport(role, title)}
           >
-            <Icon size={14} />
+            <Icon size={14} className="hidden shrink-0 @[230px]:block" />
             {label}
           </Button>
         ))}
