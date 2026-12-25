@@ -93,7 +93,6 @@ describe('resolveEditList', () => {
       op: 'insertMedia',
       mediaId: 'med_vo',
       start: 3,
-      duration: 1.5,
       placement: 'audio',
     })
     expect(out.editList.ops[0]!.reason).toContain('Wait for it')
@@ -150,18 +149,31 @@ describe('withAssets', () => {
     expect(p.media).toHaveLength(1)
   })
 
-  it('produces a project the engine can apply resolved ops to', async () => {
+  it('produces a project the engine applies as one step: cut, meme cutaway and voiceover', async () => {
     const p = fakeProject()
     const out = await resolveEditList(
       p,
       {
         summary: '',
-        ops: [{ op: 'cutSource', mediaId: 'med_a', sourceStart: 5, sourceEnd: 6, reason: 'um' }],
+        ops: [
+          { op: 'cutSource', mediaId: 'med_a', sourceStart: 5, sourceEnd: 6, reason: 'um' },
+          {
+            op: 'insertMedia',
+            libraryItemId: 'lib_cat',
+            start: 2,
+            sourceIn: 0,
+            duration: 1,
+            placement: 'overlay',
+            muteOriginal: false,
+          },
+          { op: 'addVoiceover', text: 'Wait for it', start: 8 },
+        ],
       },
       deps(),
     )
     const result = applyEditList(withAssets(p, out.newAssets), out.editList)
-    expect(result.results.every((r) => r.ok)).toBe(true)
+    expect(result.results.map((r) => r.ok)).toEqual([true, true, true])
+    expect(result.project.media.map((m) => m.id)).toEqual(['med_a', 'med_lib_cat', 'med_vo'])
   })
 })
 

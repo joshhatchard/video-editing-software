@@ -1,4 +1,5 @@
 import type { EditList, EditOp, MediaAsset, Project, TtsRequest, TtsResult } from '../schema'
+import { addMediaAssets, resolveVoiceover } from '../engine'
 
 /**
  * Some ops in an AI edit list point at the outside world: a clip from the user's library, or
@@ -90,26 +91,22 @@ async function resolveOp(
       const spoken = await deps.speak({ text: op.text, voiceId: op.voiceId, rate: op.rate })
       const asset = await deps.importAudio(spoken.path)
       newAssets.push({ ...asset, role: 'voiceover' })
-      return {
-        op: 'insertMedia',
-        mediaId: asset.id,
-        start: op.start,
-        sourceIn: 0,
-        duration: spoken.duration > 0 ? spoken.duration : undefined,
-        placement: 'audio',
-        muteOriginal: false,
-        reason: op.reason ?? `Voiceover: "${clip(op.text, 60)}"`,
-      }
+      return { ...resolveVoiceover(op, asset.id), reason: op.reason ?? `Voiceover: "${clip(op.text, 60)}"` }
     }
     default:
       return op
   }
 }
 
-/** The project with extra media appended (ids already present are skipped). Pure. */
+/**
+ * The project with the resolved media added, ready for `applyEditList`. Assets already in the project are
+ * left as they are; the rest go through the engine's `addMediaAssets`. Pure.
+ */
 export function withAssets(project: Project, assets: MediaAsset[]): Project {
-  const fresh = assets.filter((a) => !project.media.some((m) => m.id === a.id))
-  return fresh.length ? { ...project, media: [...project.media, ...fresh] } : project
+  return addMediaAssets(
+    project,
+    assets.filter((a) => !project.media.some((m) => m.id === a.id)),
+  )
 }
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
