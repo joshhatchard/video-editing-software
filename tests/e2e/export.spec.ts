@@ -50,7 +50,7 @@ test('exports a 5 s reel to a 1080x1920 H.264/AAC MP4', async () => {
       hasAudio: true,
       addedAt: new Date().toISOString(),
     }
-    const job = await win.evaluate(
+    const jobDone = win.evaluate(
       async ({ asset, out, preset }) => {
         const project: Project = await window.api.project.create({ name: 'Export E2E', aspect: '9:16' })
         project.media.push(asset)
@@ -82,6 +82,27 @@ test('exports a 5 s reel to a 1080x1920 H.264/AAC MP4', async () => {
       },
       { asset, out, preset },
     )
+
+    // While it renders: the hidden export window has every bundled font loaded before drawing.
+    let renderPage = app.windows().find((w) => w.url().endsWith('/render.html'))
+    for (let i = 0; !renderPage && i < 100; i++) {
+      await new Promise((r) => setTimeout(r, 100))
+      renderPage = app.windows().find((w) => w.url().endsWith('/render.html'))
+    }
+    expect(renderPage, 'render window').toBeDefined()
+    await renderPage!.waitForFunction(() => document.documentElement.dataset.fontsReady === 'true')
+    const missing = await renderPage!.evaluate(() =>
+      [
+        '400 64px "Inter"',
+        '800 64px "Inter"',
+        '400 64px "Anton"',
+        '400 64px "Bebas Neue"',
+        '700 64px "Montserrat"',
+      ].filter((f) => !document.fonts.check(f)),
+    )
+    expect(missing).toEqual([])
+
+    const job = await jobDone
     expect(job.error).toBeUndefined()
     expect(job.status).toBe('done')
 
