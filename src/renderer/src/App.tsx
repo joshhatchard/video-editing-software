@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { Redo2, Undo2 } from 'lucide-react'
+import { SplitPane } from './components/SplitPane'
 import { Button } from './components/ui/button'
 import { AiChat } from './features/ai-chat/AiChat'
 import { ExportButton } from './features/export/ExportButton'
@@ -25,7 +26,7 @@ export function App() {
   }, [undo, redo])
 
   return (
-    <div className="grid h-full w-full grid-cols-[minmax(0,1fr)] grid-rows-[44px_minmax(0,1fr)_260px] overflow-hidden">
+    <div className="grid h-full w-full grid-cols-[minmax(0,1fr)] grid-rows-[44px_minmax(0,1fr)_clamp(190px,32vh,300px)] overflow-hidden">
       <header className="flex items-center gap-2 border-b border-line bg-panel px-4 [-webkit-app-region:drag] pl-20">
         <span className="text-sm font-semibold">Cutroom</span>
         <span className="text-sm text-muted">· {name}</span>
@@ -39,21 +40,25 @@ export function App() {
           <ExportButton />
         </div>
       </header>
-      <main className="grid min-h-0 min-w-0 grid-cols-[260px_minmax(0,1fr)_320px]">
-        <aside className="min-h-0 border-r border-line bg-panel">
+      <main className="grid min-h-0 min-w-0 grid-cols-[clamp(220px,18vw,280px)_minmax(0,1fr)_clamp(300px,24vw,360px)]">
+        <aside className="min-h-0 min-w-0 overflow-hidden border-r border-line bg-panel" data-pane="left">
           <MediaBin />
         </aside>
         <section className="min-h-0 min-w-0 overflow-hidden">
           <Preview />
         </section>
-        <aside className="grid min-h-0 grid-rows-[1fr_1fr] border-l border-line bg-panel">
-          <AiChat />
-          <div className="border-t border-line">
-            <Inspector />
-          </div>
+        <aside className="min-h-0 min-w-0 overflow-hidden border-l border-line bg-panel">
+          <SplitPane
+            storageKey="right-sidebar"
+            testId="right-sidebar"
+            className="h-full"
+            initial={0.58}
+            top={<AiChat />}
+            bottom={<Inspector />}
+          />
         </aside>
       </main>
-      <footer className="min-h-0 min-w-0 border-t border-line">
+      <footer className="min-h-0 min-w-0 overflow-hidden border-t border-line" data-pane="timeline">
         <Timeline />
       </footer>
     </div>
