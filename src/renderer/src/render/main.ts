@@ -1,4 +1,5 @@
 import type { Project } from '@shared/schema'
+import { loadFonts } from '../compositor'
 import { createDomMediaLoader, type RenderMedia } from './domMediaLoader'
 import { createFrameRenderer } from './frameRenderer'
 import { SeekingFrameSource } from './seekingFrameSource'
@@ -26,7 +27,9 @@ let renderer: ReturnType<typeof createFrameRenderer> | null = null
 const api: CutroomRender = {
   async load({ project, media }) {
     api.dispose()
-    await document.fonts?.ready
+    // Bundled fonts must be ready before the first frame, or early frames draw text in a fallback font.
+    await loadFonts()
+    document.documentElement.dataset.fontsReady = 'true'
     source = new SeekingFrameSource(createDomMediaLoader(media))
     const canvas = document.getElementById('frame') as HTMLCanvasElement
     renderer = createFrameRenderer({ project, canvas, frames: source })
