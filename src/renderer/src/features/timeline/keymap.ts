@@ -65,8 +65,6 @@ export function keyToAction(e: KeyLike): TimelineAction | null {
       return 'shuttleStop'
     case 'l':
       return 'shuttleForward'
-    case ' ':
-      return 'playPause'
     case '=':
     case '+':
       return 'zoomIn'
@@ -115,7 +113,6 @@ export const SHORTCUTS: { keys: string; does: string }[] = [
   { keys: 'S', does: 'Split at playhead' },
   { keys: 'Delete', does: 'Delete selected' },
   { keys: 'Shift + Delete', does: 'Ripple delete (close the gap)' },
-  { keys: 'Space', does: 'Play / pause' },
   { keys: 'J / K / L', does: 'Play back / stop / play forward (press again for faster)' },
   { keys: '← / →', does: 'Step one frame' },
   { keys: 'Shift + ← / →', does: 'Step one second' },

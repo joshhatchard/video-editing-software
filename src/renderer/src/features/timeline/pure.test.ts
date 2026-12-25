@@ -113,7 +113,6 @@ describe('keymap', () => {
     expect(keyToAction({ key: 'j' })).toBe('shuttleBack')
     expect(keyToAction({ key: 'k' })).toBe('shuttleStop')
     expect(keyToAction({ key: 'l' })).toBe('shuttleForward')
-    expect(keyToAction({ key: ' ' })).toBe('playPause')
     expect(keyToAction({ key: 'Z', shiftKey: true })).toBe('zoomFit')
     expect(keyToAction({ key: 'a', metaKey: true })).toBe('selectAll')
   })
@@ -123,6 +122,8 @@ describe('keymap', () => {
     expect(keyToAction({ key: 's', ctrlKey: true })).toBeNull()
     expect(keyToAction({ key: 'z' })).toBeNull()
     expect(keyToAction({ key: 'q' })).toBeNull()
+    // Space belongs to the preview's transport.
+    expect(keyToAction({ key: ' ' })).toBeNull()
   })
 
   it('speeds the shuttle up and turns it round', () => {
