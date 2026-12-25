@@ -5,6 +5,7 @@ import { api } from '../../lib/api'
 import { PreviewController, previewSize } from './controller'
 import { MediaUrlCache, fallbackMediaUrl } from './mediaUrls'
 import { Transport } from './Transport'
+import { loadFonts } from '../../compositor/fonts'
 
 /** The playhead moved this far from where playback put it: treat it as a scrub (seconds). */
 const SCRUB_THRESHOLD = 0.08
@@ -51,6 +52,19 @@ export function Preview() {
   })
 
   useEffect(() => () => c.dispose(), [c])
+
+  // Canvas text only uses a font once it's loaded: load the bundled fonts, then repaint.
+  useEffect(() => {
+    let live = true
+    void loadFonts().then(() => live && c.redrawIfPaused())
+    const fonts = typeof document !== 'undefined' ? document.fonts : undefined
+    const repaint = () => c.redrawIfPaused()
+    fonts?.addEventListener?.('loadingdone', repaint)
+    return () => {
+      live = false
+      fonts?.removeEventListener?.('loadingdone', repaint)
+    }
+  }, [c])
   const attachCanvas = useCallback((el: HTMLCanvasElement | null) => c.setCanvas(el), [c])
 
   // Project edits (and canvas resizes) redraw; during playback the clock keeps going.

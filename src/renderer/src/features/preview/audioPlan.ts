@@ -1,6 +1,6 @@
 import type { Project } from '@shared/schema'
 import { EPS, clipEnd, timelineToSource } from '@shared/engine'
-import { clamp } from '../../compositor/math'
+import { fadeGain } from '../../compositor/math'
 
 /** How much other audio drops while a clip marked `ducking` plays (preview only; export does real ducking). */
 export const DUCK_GAIN = 0.3
@@ -14,13 +14,7 @@ export interface AudioVoice {
   gain: number
 }
 
-/** Linear fade-in/out envelope at `local` seconds into a clip of `duration` seconds. */
-export function fadeGain(local: number, duration: number, fadeIn: number, fadeOut: number): number {
-  let g = 1
-  if (fadeIn > 0) g *= clamp(local / fadeIn)
-  if (fadeOut > 0) g *= clamp((duration - local) / fadeOut)
-  return g
-}
+export { fadeGain }
 
 /**
  * Everything audible at timeline `time`: media clips whose asset has sound, on tracks that aren't muted.

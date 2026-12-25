@@ -2,14 +2,18 @@ import type { MediaAsset, MediaClip } from '@shared/schema'
 import type { DrawContext, LayerPainter } from './types'
 import { fitSize, sourceSize } from './layout'
 import { mediaSourceTime } from './scene'
+import { fadeGain } from './math'
 
 /**
  * Paints one media clip at `dc.time`: fetch the frame, fit it (cover/contain), then place it by the clip's
- * transform (centre x/y in frame fractions, scale, rotation in degrees, opacity). Draws nothing when the frame
- * isn't ready yet; the background (or the layer below) shows through.
+ * transform (centre x/y in frame fractions, scale, rotation in degrees, opacity). `fadeIn`/`fadeOut` fade the
+ * picture as well as the sound (to the layer below, or the background on the main track). Draws nothing when the
+ * frame isn't ready yet; the background (or the layer below) shows through.
  */
 export function paintMedia(dc: DrawContext, clip: MediaClip, asset: MediaAsset | undefined): void {
   if (!asset || asset.kind === 'audio') return
+  const fade = fadeGain(dc.time - clip.start, clip.duration, clip.fadeIn, clip.fadeOut)
+  if (fade <= 0) return
   const img = dc.frames.frame(clip.mediaId, mediaSourceTime(clip, dc.time, asset))
   if (!img) return
   const natural = sourceSize(img, asset)
@@ -18,7 +22,7 @@ export function paintMedia(dc: DrawContext, clip: MediaClip, asset: MediaAsset |
   const fitted = fitSize(natural, { width, height }, clip.fit)
   const tf = clip.transform
   ctx.save()
-  ctx.globalAlpha *= tf.opacity
+  ctx.globalAlpha *= tf.opacity * fade
   ctx.translate(tf.x * width, tf.y * height)
   if (tf.rotation) ctx.rotate((tf.rotation * Math.PI) / 180)
   if (tf.scale !== 1) ctx.scale(tf.scale, tf.scale)
