@@ -65,8 +65,6 @@ export function keyToAction(e: KeyLike): TimelineAction | null {
       return 'shuttleStop'
     case 'l':
       return 'shuttleForward'
-    case ' ':
-      return 'playPause'
     case '=':
     case '+':
       return 'zoomIn'
@@ -115,7 +113,6 @@ export const SHORTCUTS: { keys: string; does: string }[] = [
   { keys: 'S', does: 'Split at playhead' },
   { keys: 'Delete', does: 'Delete selected' },
   { keys: 'Shift + Delete', does: 'Ripple delete (close the gap)' },
-  { keys: 'Space', does: 'Play / pause' },
   { keys: 'J / K / L', does: 'Play back / stop / play forward (press again for faster)' },
   { keys: '← / →', does: 'Step one frame' },
   { keys: 'Shift + ← / →', does: 'Step one second' },
@@ -127,4 +124,7 @@ export const SHORTCUTS: { keys: string; does: string }[] = [
   { keys: 'N', does: 'Snapping on / off' },
   { keys: '⌘/Ctrl + A', does: 'Select all clips' },
   { keys: 'Esc', does: 'Clear selection' },
+  { keys: 'Drag empty space', does: 'Box-select clips (Shift adds)' },
+  { keys: 'Shift + drag a clip edge', does: 'Ripple trim (later clips follow)' },
+  { keys: 'Alt while dragging', does: 'Turn snapping off for this drag' },
 ]
