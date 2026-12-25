@@ -7,6 +7,7 @@ import { useEditor, type EditorState } from '../../store/editor'
 
 const api = vi.hoisted(() => ({
   app: { openFiles: vi.fn() },
+  files: { pathFor: vi.fn((f: File) => `/desktop/${f.name}`) },
   media: { import: vi.fn(), url: vi.fn(async (p: string) => `media://${p}`) },
   library: {
     list: vi.fn(),
@@ -106,6 +107,24 @@ describe('Media tab', () => {
     render(<MediaBin />)
     fireEvent.click(screen.getByRole('button', { name: /^Footage$/ }))
     expect((await screen.findByRole('alert')).textContent).toBe('Importing media is not built yet (WS4)')
+  })
+
+  it('imports files dropped from the desktop, sorted by kind', async () => {
+    api.media.import.mockImplementation(async (paths: string[], role: string) =>
+      paths.map((p, i) => ({
+        ...fakeAsset(`med_drop${role}${i}`),
+        role,
+        path: p,
+        name: p.split('/').pop()!,
+      })),
+    )
+    render(<MediaBin />)
+    const files = [new File(['x'], 'clip.mov'), new File(['x'], 'song.mp3'), new File(['x'], 'notes.txt')]
+    fireEvent.drop(screen.getByTestId('project-media'), { dataTransfer: { files, types: ['Files'] } })
+    await screen.findByText('song.mp3')
+    expect(api.media.import).toHaveBeenCalledWith(['/desktop/clip.mov'], 'footage')
+    expect(api.media.import).toHaveBeenCalledWith(['/desktop/song.mp3'], 'music')
+    expect(api.media.import).toHaveBeenCalledTimes(2)
   })
 
   it('removes an unused asset but not one on the timeline', async () => {
