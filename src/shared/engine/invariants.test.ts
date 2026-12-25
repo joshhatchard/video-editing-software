@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { EditOp, Project } from '../schema'
+import type { EditOp, Keyframe, Project } from '../schema'
 import { applyEditList } from './applyEditList'
 import { projectProblems } from './invariants'
 import { addMediaAssets } from './media'
@@ -112,10 +112,12 @@ describe('random edit sequences', () => {
           op: 'setKeyframes',
           clipId,
           keyframes: {
-            scale: [
-              { t: 0, value: 1, easing: 'easeOut' },
-              { t: num(1), value: 1.3, easing: 'linear' },
-            ].filter((k, i, all) => i === 0 || k.t > all[0]!.t),
+            scale: (
+              [
+                { t: 0, value: 1, easing: 'easeOut' },
+                { t: num(1), value: 1.3, easing: 'linear' },
+              ] satisfies Keyframe[]
+            ).filter((k, i, all) => i === 0 || k.t > all[0]!.t),
             x: [{ t: num(0.5), value: 0.4, easing: 'easeInOut' }],
           },
         },
