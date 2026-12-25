@@ -127,4 +127,7 @@ export const SHORTCUTS: { keys: string; does: string }[] = [
   { keys: 'N', does: 'Snapping on / off' },
   { keys: '⌘/Ctrl + A', does: 'Select all clips' },
   { keys: 'Esc', does: 'Clear selection' },
+  { keys: 'Drag empty space', does: 'Box-select clips (Shift adds)' },
+  { keys: 'Shift + drag a clip edge', does: 'Ripple trim (later clips follow)' },
+  { keys: 'Alt while dragging', does: 'Turn snapping off for this drag' },
 ]

@@ -90,3 +90,14 @@ export function formatTimecode(t: number, fps = 30): string {
   const s = totalSeconds % 60
   return `${m}:${String(s).padStart(2, '0')}:${String(f).padStart(2, '0')}`
 }
+
+/**
+ * Auto-scroll speed (pixels per frame) while dragging near the visible edges of the lanes.
+ * Negative scrolls left. Ramps up the deeper the pointer goes into (or past) the edge zone.
+ */
+export function edgeScrollSpeed(x: number, left: number, right: number, zone = 40, max = 24): number {
+  if (right - left <= zone * 2) return 0
+  if (x < left + zone) return -Math.round(max * Math.min(1, (left + zone - x) / zone))
+  if (x > right - zone) return Math.round(max * Math.min(1, (x - (right - zone)) / zone))
+  return 0
+}
