@@ -25,7 +25,7 @@ export function App() {
   }, [undo, redo])
 
   return (
-    <div className="grid h-full grid-rows-[44px_1fr_260px]">
+    <div className="grid h-full w-full grid-cols-[minmax(0,1fr)] grid-rows-[44px_minmax(0,1fr)_260px] overflow-hidden">
       <header className="flex items-center gap-2 border-b border-line bg-panel px-4 [-webkit-app-region:drag] pl-20">
         <span className="text-sm font-semibold">Cutroom</span>
         <span className="text-sm text-muted">· {name}</span>
@@ -39,11 +39,11 @@ export function App() {
           <ExportButton />
         </div>
       </header>
-      <main className="grid min-h-0 grid-cols-[260px_1fr_320px]">
+      <main className="grid min-h-0 min-w-0 grid-cols-[260px_minmax(0,1fr)_320px]">
         <aside className="min-h-0 border-r border-line bg-panel">
           <MediaBin />
         </aside>
-        <section className="min-h-0">
+        <section className="min-h-0 min-w-0 overflow-hidden">
           <Preview />
         </section>
         <aside className="grid min-h-0 grid-rows-[1fr_1fr] border-l border-line bg-panel">
@@ -53,7 +53,7 @@ export function App() {
           </div>
         </aside>
       </main>
-      <footer className="min-h-0 border-t border-line">
+      <footer className="min-h-0 min-w-0 border-t border-line">
         <Timeline />
       </footer>
     </div>

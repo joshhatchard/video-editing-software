@@ -1,11 +1,13 @@
 import type { AnalysisResult, AnalysisSettings, MediaAsset, TimeRange, Transcript } from '@shared/schema'
 import { analyze, resolveSettings } from '@shared/analysis'
+import { measureLevels, pickThreshold, type AudioLevels } from './levels'
 import { detectSilences, type SilenceDetectOptions } from './silencedetect'
 
 export type AnalysisDeps = {
   ffmpegPath: string
   /** Swappable for tests. */
   detect?: (ffmpeg: string, path: string, opts: SilenceDetectOptions) => Promise<TimeRange[]>
+  levels?: (ffmpeg: string, path: string, opts: { signal?: AbortSignal }) => Promise<AudioLevels>
   now?: () => string
   log?: (message: string) => void
 }
@@ -29,11 +31,27 @@ export async function runAnalysis(
   }
 
   let silences: TimeRange[] | null = null
+  let energy: AudioLevels['envelope'] | undefined
   if (asset.hasAudio) {
     const detect = deps.detect ?? detectSilences
+    const levels = deps.levels ?? measureLevels
     try {
+      // In a noisy room the background can sit above the threshold, so nothing reads as silence:
+      // measure the noise floor first and raise the threshold just above it when needed.
+      let thresholdDb = settings.silenceThresholdDb
+      try {
+        const lv = await levels(deps.ffmpegPath, asset.path, { signal })
+        thresholdDb = pickThreshold(settings.silenceThresholdDb, lv)
+        energy = lv.envelope
+        if (thresholdDb !== settings.silenceThresholdDb)
+          deps.log?.(
+            `analysis: ${asset.name} noise floor ${lv.noiseFloorDb} dB, silence threshold raised to ${thresholdDb} dB`,
+          )
+      } catch (err) {
+        if (signal?.aborted) throw err
+      }
       silences = await detect(deps.ffmpegPath, asset.path, {
-        thresholdDb: settings.silenceThresholdDb,
+        thresholdDb,
         minDuration: Math.min(0.15, settings.minSilence),
         duration: asset.duration || undefined,
         signal,
@@ -54,6 +72,7 @@ export async function runAnalysis(
     transcript: usable,
     silences,
     settings,
+    energy,
     now,
   })
 }
