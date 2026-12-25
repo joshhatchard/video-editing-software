@@ -33,6 +33,22 @@ function drag(label: string, value: number) {
   fireEvent.pointerUp(el)
 }
 
+/** Records edits instead of applying them, for ops the engine may not apply yet. */
+function record() {
+  const calls: EditOp[][] = []
+  const apply: EditorState['apply'] = (list) => {
+    const ops = Array.isArray(list) ? list : list.ops
+    calls.push(ops)
+    return {
+      project: state().project,
+      changed: true,
+      results: ops.map((o, index) => ({ index, op: o.op, ok: true })),
+    }
+  }
+  useEditor.setState({ apply })
+  return calls
+}
+
 beforeEach(() => {
   useEditor.setState({ apply: realApply })
   state().load(twoClips(), null)
@@ -81,12 +97,17 @@ describe('Inspector', () => {
       expect(clip('clip_b').label).toBe('best take')
     })
 
-    it('moves and scales the picture, and switches fit', () => {
+    it('moves and scales the picture, and switches fit, through setClipProps', () => {
+      const calls = record()
       render(<Inspector />)
       drag('Scale', 1.4)
       drag('Up/down', 0.3)
       fireEvent.click(screen.getByRole('radio', { name: 'Show all' }))
-      expect(clip('clip_b')).toMatchObject({ fit: 'contain', transform: { scale: 1.4, y: 0.3 } })
+      expect(calls.flat()).toEqual([
+        { op: 'setClipProps', clipId: 'clip_b', transform: { scale: 1.4 } },
+        { op: 'setClipProps', clipId: 'clip_b', transform: { y: 0.3 } },
+        { op: 'setClipProps', clipId: 'clip_b', fit: 'contain' },
+      ])
     })
 
     it('adds and removes an effect at the playhead', () => {
@@ -157,30 +178,20 @@ describe('Inspector', () => {
       expect(screen.getByRole('slider', { name: 'Sound fade in' })).toBeTruthy()
     })
 
-    it('changes position and animation', () => {
+    it('changes position and animation through setClipProps', () => {
+      const id = textId()
+      const calls = record()
       render(<Inspector />)
       drag('Up/down', 0.8)
       fireEvent.change(screen.getByRole('combobox', { name: 'Comes in' }), { target: { value: 'slideUp' } })
-      expect(clip(textId())).toMatchObject({ transform: { y: 0.8 }, animationIn: 'slideUp' })
+      expect(calls.flat()).toEqual([
+        { op: 'setClipProps', clipId: id, transform: { y: 0.8 } },
+        { op: 'setClipProps', clipId: id, animationIn: 'slideUp' },
+      ])
     })
   })
 
   describe('captions', () => {
-    function record() {
-      const calls: EditOp[][] = []
-      const apply: EditorState['apply'] = (list) => {
-        const ops = Array.isArray(list) ? list : list.ops
-        calls.push(ops)
-        return {
-          project: state().project,
-          changed: true,
-          results: ops.map((o, index) => ({ index, op: o.op, ok: true })),
-        }
-      }
-      useEditor.setState({ apply })
-      return calls
-    }
-
     it('sends setCaptions for each control', () => {
       const calls = record()
       render(<Inspector />)
