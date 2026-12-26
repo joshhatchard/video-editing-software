@@ -108,7 +108,10 @@ describe('AiChat', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Undo/ }))
     await waitFor(() => expect(screen.getByText('Undone')).toBeTruthy())
-    expect(useEditor.getState().project.tracks.find((t) => t.main)!.clips).toHaveLength(0)
+    // Undo takes back the AI's edit; the footage it put on the timeline first stays (its own undo step).
+    const main = useEditor.getState().project.tracks.find((t) => t.main)!
+    expect(main.clips).toHaveLength(1)
+    expect(main.clips[0]).toMatchObject({ start: 0, sourceIn: 0, duration: 10 })
   })
 
   it('sends a chat message with Enter and shows errors in plain words', async () => {

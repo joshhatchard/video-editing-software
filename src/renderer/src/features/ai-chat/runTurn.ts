@@ -48,13 +48,20 @@ export interface TurnOutcome {
 }
 
 export async function runTurn(deps: TurnDeps, req: TurnRequest): Promise<TurnOutcome> {
+  // Footage that's only in the bin goes onto the timeline first, as its own undo step. It's committed before
+  // the AI runs so (1) it stays on the timeline whatever the AI does or if it fails, and (2) the clip ids the
+  // AI sees are the ones its ops are applied to.
   const footageOps = footagePlacementOps(deps.getProject())
-  // Every preset (and free chat) edits by the words, so footage without a transcript gets one first. Cached on the project.
-  await transcribeMissing(deps)
-  const prepared = applyEditList(deps.getProject(), footageOps).project
-  if (!mainTrack(prepared)?.clips.length) {
+  if (footageOps.length) {
+    const placed = applyEditList(deps.getProject(), footageOps)
+    if (placed.changed) deps.commit(placed.project, 'Put footage on the timeline')
+  }
+  if (!mainTrack(deps.getProject())?.clips.length) {
     throw new Error('Add your footage first: drop a video into the media bin, then try again.')
   }
+  // Every preset (and free chat) edits by the words, so footage without a transcript gets one first. Cached on the project.
+  await transcribeMissing(deps)
+  const prepared = deps.getProject()
 
   const [analysis, library] = await Promise.all([analyse(deps, prepared), loadLibrary(deps)])
   deps.onStatus('Thinking about the edit…')
@@ -97,10 +104,11 @@ export async function runTurn(deps: TurnDeps, req: TurnRequest): Promise<TurnOut
 
   // Apply to whatever the project is NOW (the user may have kept editing while the AI worked).
   const before = deps.getProject()
-  const placed = applyEditList(before, footagePlacementOps(before))
-  const result = applyEditList(addMediaAssets(placed.project, resolved.newAssets), resolved.editList)
+  const result = applyEditList(addMediaAssets(before, resolved.newAssets), resolved.editList)
+  const lost = footageLost(before, result.project)
+  if (lost) throw new Error(lost)
   const label = `AI: ${response.editList.summary || req.instruction || 'edit'}`.slice(0, 80)
-  if (placed.changed || result.changed || resolved.newAssets.length) deps.commit(result.project, label)
+  if (result.changed || resolved.newAssets.length) deps.commit(result.project, label)
   return {
     response,
     applied: {
@@ -110,6 +118,28 @@ export async function runTurn(deps: TurnDeps, req: TurnRequest): Promise<TurnOut
       after: deps.getProject(),
     },
   }
+}
+
+/** Share of the main track's length an AI turn may remove in one go. More than this is almost surely a mistake. */
+export const MAX_AI_REMOVAL = 0.85
+
+const mainLength = (p: Project): number => mainTrack(p)?.clips.reduce((n, c) => n + c.duration, 0) ?? 0
+
+/**
+ * Guard against an AI edit that would wipe the reel: it empties the main track, drops media from the bin,
+ * or cuts away nearly all the footage. Returns a message for the chat, or null when the edit is fine.
+ */
+export function footageLost(before: Project, after: Project): string | null {
+  const keptIds = new Set(after.media.map((m) => m.id))
+  if (before.media.some((m) => !keptIds.has(m.id)))
+    return "The AI's edit would have removed files from your media bin, so I didn't apply it. Your footage is untouched."
+  const was = mainLength(before)
+  const now = mainLength(after)
+  if (was > 0 && now === 0)
+    return "The AI's edit would have removed all of your footage, so I didn't apply it. Your footage is untouched. Try again, or tell it what to keep."
+  if (was > 2 && now < was * (1 - MAX_AI_REMOVAL))
+    return `The AI's edit would have cut ${Math.round((1 - now / was) * 100)}% of your footage, so I didn't apply it. Your footage is untouched. If you really want it that short, ask for it in the chat.`
+  return null
 }
 
 /** Footage that is in the project but on no track goes onto the main track, in import order. */
