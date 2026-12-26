@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { Redo2, Undo2 } from 'lucide-react'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { SplitPane } from './components/SplitPane'
 import { Button } from './components/ui/button'
 import { AiChat } from './features/ai-chat/AiChat'
@@ -42,10 +43,14 @@ export function App() {
       </header>
       <main className="grid min-h-0 min-w-0 grid-cols-[clamp(220px,18vw,280px)_minmax(0,1fr)_clamp(300px,24vw,360px)]">
         <aside className="min-h-0 min-w-0 overflow-hidden border-r border-line bg-panel" data-pane="left">
-          <MediaBin />
+          <ErrorBoundary name="media bin">
+            <MediaBin />
+          </ErrorBoundary>
         </aside>
         <section className="min-h-0 min-w-0 overflow-hidden">
-          <Preview />
+          <ErrorBoundary name="preview">
+            <Preview />
+          </ErrorBoundary>
         </section>
         <aside className="min-h-0 min-w-0 overflow-hidden border-l border-line bg-panel">
           <SplitPane
@@ -53,13 +58,23 @@ export function App() {
             testId="right-sidebar"
             className="h-full"
             initial={0.58}
-            top={<AiChat />}
-            bottom={<Inspector />}
+            top={
+              <ErrorBoundary name="AI editor">
+                <AiChat />
+              </ErrorBoundary>
+            }
+            bottom={
+              <ErrorBoundary name="inspector">
+                <Inspector />
+              </ErrorBoundary>
+            }
           />
         </aside>
       </main>
       <footer className="min-h-0 min-w-0 overflow-hidden border-t border-line" data-pane="timeline">
-        <Timeline />
+        <ErrorBoundary name="timeline">
+          <Timeline />
+        </ErrorBoundary>
       </footer>
     </div>
   )

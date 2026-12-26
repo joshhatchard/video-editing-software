@@ -185,8 +185,10 @@ describe('runTurn', () => {
     ])
     expect(req.preset).toBe('auto')
 
-    expect(h.commits).toHaveLength(1)
-    expect(h.commits[0]!.label).toBe('AI: 1 cut, 1 meme, headline')
+    expect(h.commits.map((c) => c.label)).toEqual([
+      'Put footage on the timeline',
+      'AI: 1 cut, 1 meme, headline',
+    ])
     expect(out.applied!.results.map((r) => r.ok)).toEqual([true, true, true])
     expect(out.applied!.editList.ops[1]).toMatchObject({ op: 'insertMedia', mediaId: 'med_cat' })
     const after = h.project
@@ -285,7 +287,8 @@ describe('useAiChat', () => {
     useAiChat.getState().undo(id)
     const undone = useEditor.getState().project
     expect(undone.media).toHaveLength(1)
-    expect(undone.tracks.find((t) => t.main)!.clips).toHaveLength(0)
+    // The footage placement was its own step before the AI ran, so it survives undoing the AI turn.
+    expect(undone.tracks.find((t) => t.main)!.clips).toHaveLength(1)
     expect(undone.transcripts.med_f).toBeDefined() // the cached transcript stays
     expect(undone.brief).toBe(before.brief)
     expect(useAiChat.getState().turns[id]!.undone).toBe(true)
@@ -318,5 +321,71 @@ describe('useAiChat', () => {
     expect(last.text).toBe("Codex isn't signed in.")
     expect(useAiChat.getState().errors[last.id]).toBe(true)
     expect(useAiChat.getState().busy).toBe(false)
+  })
+})
+
+describe('runTurn never loses the footage', () => {
+  const mainClips = (p: Project) => p.tracks.find((t) => t.main)!.clips
+
+  it('keeps imported footage on the timeline when the AI fails', async () => {
+    const api = fakeApi(() => ({}))
+    api.ai.edit.mockRejectedValueOnce(new Error("Claude Code isn't installed."))
+    const h = harness(freshProject(), api)
+    await expect(
+      runTurn(h.deps, { requestId: 'j', instruction: '', preset: 'auto', history: [] }),
+    ).rejects.toThrow(/isn't installed/)
+    expect(h.project.media.map((m) => m.id)).toEqual(['med_f'])
+    expect(mainClips(h.project)).toHaveLength(1)
+  })
+
+  it('keeps imported footage on the timeline when the AI makes no edit', async () => {
+    const h = harness(
+      freshProject(),
+      fakeApi(() => ({ editList: null, message: 'Looks good.' })),
+    )
+    await runTurn(h.deps, { requestId: 'j', instruction: '', preset: 'auto', history: [] })
+    expect(mainClips(h.project)).toHaveLength(1)
+  })
+
+  it('applies ops that name the clip ids the AI was shown', async () => {
+    let shownClip = ''
+    const api = fakeApi((req) => {
+      shownClip = (JSON.parse(req.projectJson) as Project).tracks.find((t) => t.main)!.clips[0]!.id
+      return { editList: { summary: 'split', ops: [{ op: 'splitClip', clipId: shownClip, at: 4 }] } }
+    })
+    const h = harness(freshProject(), api)
+    const out = await runTurn(h.deps, { requestId: 'j', instruction: 'split at 4s', history: [] })
+    expect(out.applied!.results).toEqual([expect.objectContaining({ ok: true })])
+    expect(mainClips(h.project).map((c) => c.id)[0]).toBe(shownClip)
+    expect(mainClips(h.project)).toHaveLength(2)
+  })
+
+  it('refuses an AI edit that would cut all the footage, and says so', async () => {
+    const api = fakeApi(() => ({
+      editList: {
+        summary: 'cut everything',
+        ops: [{ op: 'cutSource', mediaId: 'med_f', sourceStart: 0, sourceEnd: 10 }],
+      },
+    }))
+    const h = harness(freshProject(), api)
+    await expect(
+      runTurn(h.deps, { requestId: 'j', instruction: '', preset: 'auto', history: [] }),
+    ).rejects.toThrow(/removed all of your footage/)
+    expect(mainClips(h.project)).toHaveLength(1)
+    expect(mainClips(h.project)[0]!.duration).toBe(10)
+  })
+
+  it('refuses an AI edit that would cut nearly all the footage', async () => {
+    const api = fakeApi(() => ({
+      editList: {
+        summary: 'tight',
+        ops: [{ op: 'cutSource', mediaId: 'med_f', sourceStart: 0.5, sourceEnd: 9.8 }],
+      },
+    }))
+    const h = harness(freshProject(), api)
+    await expect(
+      runTurn(h.deps, { requestId: 'j', instruction: '', preset: 'auto', history: [] }),
+    ).rejects.toThrow(/would have cut 93% of your footage/)
+    expect(mainClips(h.project)[0]!.duration).toBe(10)
   })
 })

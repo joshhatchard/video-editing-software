@@ -35,8 +35,11 @@ function createWindow(): BrowserWindow {
     if (url.startsWith('https://')) void shell.openExternal(url)
     return { action: 'deny' }
   })
-  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
-  else void win.loadFile(join(__dirname, '../renderer/index.html'))
+  // End-to-end tests ask for a test hook (window.__cutroom) with ?e2e=1; normal runs never set it.
+  const query = process.env.CUTROOM_E2E === '1' ? { e2e: '1' } : undefined
+  if (process.env.ELECTRON_RENDERER_URL)
+    void win.loadURL(process.env.ELECTRON_RENDERER_URL + (query ? '?e2e=1' : ''))
+  else void win.loadFile(join(__dirname, '../renderer/index.html'), { query })
   return win
 }
 
